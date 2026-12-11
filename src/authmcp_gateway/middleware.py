@@ -9,6 +9,7 @@ import jwt
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 
+from .auth.resource_indicator import audience_is_ours
 from .utils import _parse_scopes, get_request_ip
 
 logger = logging.getLogger(__name__)
@@ -301,6 +302,17 @@ class McpAuthMiddleware:
                     from .auth.user_store import get_current_user_token_jti, is_token_blacklisted
 
                     token_payload = verify_token(token, "access", self.jwt_config)
+
+                    # Tokens issued for another resource must not be accepted here.
+                    # Tokens without `aud` predate audience binding and stay valid.
+                    token_aud = token_payload.get("aud")
+                    if token_aud is not None and not audience_is_ours(
+                        token_aud, self.mcp_public_url
+                    ):
+                        logger.warning("Token audience %r is not this server", token_aud)
+                        resp = _unauthorized(self.mcp_public_url, self.oauth_scopes)
+                        await resp(scope, receive, send)
+                        return
 
                     # Check blacklist
                     jti = get_token_jti(token)

@@ -16,6 +16,7 @@ def create_access_token(
     config: JWTConfig,
     expire_minutes: int | None = None,
     client_id: str | None = None,
+    audience: str | None = None,
 ) -> str:
     """Create JWT access token.
 
@@ -44,6 +45,8 @@ def create_access_token(
     }
     if client_id:
         payload["client_id"] = client_id
+    if audience:
+        payload["aud"] = audience
 
     return _encode_token(payload, config)
 
@@ -208,13 +211,19 @@ def _decode_token(token: str, config: JWTConfig) -> Dict[str, Any]:
         if not config.secret_key:
             raise ValueError("HS256 requires a secret key")
         return jwt.decode(
-            token, config.secret_key, algorithms=["HS256"], options={"verify_exp": True}
+            token,
+            config.secret_key,
+            algorithms=["HS256"],
+            options={"verify_exp": True, "verify_aud": False},
         )
     elif config.algorithm == "RS256":
         if not config.public_key:
             raise ValueError("RS256 requires a public key")
         return jwt.decode(
-            token, config.public_key, algorithms=["RS256"], options={"verify_exp": True}
+            token,
+            config.public_key,
+            algorithms=["RS256"],
+            options={"verify_exp": True, "verify_aud": False},
         )
     else:
         raise ValueError(f"Unsupported JWT algorithm: {config.algorithm}")

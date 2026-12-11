@@ -283,3 +283,76 @@ def test_authorize_success_redirect_carries_iss_matching_metadata_issuer(db_path
         assert "code" in query
         issuer = client.get("/.well-known/oauth-authorization-server").json()["issuer"]
         assert query["iss"] == [issuer]
+
+
+# --- RFC 8707 resource indicator carried through the login form ---
+
+
+def _login_and_get_code(client, db_path, monkeypatch, resource):
+    from urllib.parse import parse_qs, urlparse
+
+    from authmcp_gateway.auth.password import hash_password
+    from authmcp_gateway.auth.user_store import create_user
+
+    _cimd_stub(monkeypatch, "https://example.com/oauth/cb")
+    create_user(
+        db_path=db_path,
+        username="frank",
+        email="frank@example.com",
+        password_hash=hash_password("Password123!"),
+        is_superuser=False,
+    )
+    params = _params_with_pkce()
+    params["client_id"] = "https://example.com/oauth/client.json"
+    params["redirect_uri"] = "https://example.com/oauth/cb"
+    if resource:
+        params["resource"] = resource
+    response = client.post(
+        "/authorize",
+        params=params,
+        data={"username": "frank", "password": "Password123!"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    return parse_qs(urlparse(response.headers["location"]).query)["code"][0]
+
+
+def _stored_resource(db_path, code):
+    from authmcp_gateway.db import get_db
+
+    with get_db(db_path, row_factory=None) as conn:
+        row = conn.execute("SELECT resource FROM authorization_codes WHERE code = ?", (code,))
+        return row.fetchone()[0]
+
+
+def test_login_form_keeps_resource_in_post_action(db_path, monkeypatch):
+    """The login form used to drop `resource` from its action URL, so it never
+    reached the POST that issues the code."""
+    _cimd_stub(monkeypatch, "https://example.com/oauth/cb")
+    with _create_test_client(db_path) as client:
+        params = _params_with_pkce()
+        params["client_id"] = "https://example.com/oauth/client.json"
+        params["redirect_uri"] = "https://example.com/oauth/cb"
+        params["resource"] = "http://localhost:8000/mcp"
+        response = client.get("/authorize", params=params)
+        assert response.status_code == 200
+        assert "resource=http%3A%2F%2Flocalhost%3A8000%2Fmcp" in response.text
+
+
+def test_code_stores_canonical_audience_for_our_resource(db_path, monkeypatch):
+    with _create_test_client(db_path) as client:
+        code = _login_and_get_code(client, db_path, monkeypatch, "http://localhost:8000/mcp")
+        assert _stored_resource(db_path, code) == "http://localhost:8000"
+
+
+def test_code_without_resource_stores_none(db_path, monkeypatch):
+    with _create_test_client(db_path) as client:
+        code = _login_and_get_code(client, db_path, monkeypatch, None)
+        assert _stored_resource(db_path, code) is None
+
+
+def test_foreign_resource_is_ignored_not_rejected(db_path, monkeypatch):
+    """Permissive stage: an unrecognised `resource` must not break login."""
+    with _create_test_client(db_path) as client:
+        code = _login_and_get_code(client, db_path, monkeypatch, "https://elsewhere.example/mcp")
+        assert _stored_resource(db_path, code) is None

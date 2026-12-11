@@ -357,3 +357,107 @@ def test_dcr_register_accepts_https_and_native_app_scheme(db_path):
             },
         )
         assert response.status_code == 201
+
+
+def _exchange_code(client, db_path, resource):
+    import base64
+    import hashlib
+
+    create_user(
+        db_path=db_path,
+        username="gina",
+        email="gina@example.com",
+        password_hash=hash_password("Password123!"),
+        is_superuser=False,
+    )
+    verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    )
+    code = generate_authorization_code(
+        db_path=db_path,
+        user_id=1,
+        client_id="https://chatgpt.com",
+        redirect_uri="https://chatgpt.com/callback",
+        code_challenge=challenge,
+        code_challenge_method="S256",
+        scope="openid",
+        resource=resource,
+    )
+    response = client.post(
+        "/oauth/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "client_id": "https://chatgpt.com",
+            "redirect_uri": "https://chatgpt.com/callback",
+            "code_verifier": verifier,
+        },
+    )
+    assert response.status_code == 200
+    return decode_token_unsafe(response.json()["access_token"])
+
+
+def test_access_token_carries_audience_when_code_was_bound_to_resource(db_path):
+    with _create_test_client(db_path) as client:
+        claims = _exchange_code(client, db_path, "http://localhost:8000")
+        assert claims["aud"] == "http://localhost:8000"
+
+
+def test_access_token_has_no_audience_when_code_has_no_resource(db_path):
+    with _create_test_client(db_path) as client:
+        claims = _exchange_code(client, db_path, None)
+        assert "aud" not in claims
+
+
+def test_token_with_audience_still_verifies(db_path):
+    """PyJWT rejects a token that has `aud` unless told how to treat it; the
+    gateway's own verify path must keep accepting these tokens."""
+    from authmcp_gateway.auth.jwt_handler import verify_token
+    from authmcp_gateway.config import JWTConfig
+
+    with _create_test_client(db_path) as client:
+        access = _exchange_code_token(client, db_path)
+    cfg = JWTConfig(
+        algorithm="HS256",
+        secret_key="test-secret-key-at-least-32-characters-long-for-hmac",
+    )
+    assert verify_token(access, "access", cfg)["aud"] == "http://localhost:8000"
+
+
+def _exchange_code_token(client, db_path):
+    import base64
+    import hashlib
+
+    create_user(
+        db_path=db_path,
+        username="hank",
+        email="hank@example.com",
+        password_hash=hash_password("Password123!"),
+        is_superuser=False,
+    )
+    verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    )
+    code = generate_authorization_code(
+        db_path=db_path,
+        user_id=1,
+        client_id="https://chatgpt.com",
+        redirect_uri="https://chatgpt.com/callback",
+        code_challenge=challenge,
+        code_challenge_method="S256",
+        scope="openid",
+        resource="http://localhost:8000",
+    )
+    response = client.post(
+        "/oauth/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "client_id": "https://chatgpt.com",
+            "redirect_uri": "https://chatgpt.com/callback",
+            "code_verifier": verifier,
+        },
+    )
+    return response.json()["access_token"]

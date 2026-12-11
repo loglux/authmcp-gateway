@@ -1245,6 +1245,7 @@ async def oauth_token(request: Request) -> JSONResponse:
                 config=config.jwt,
                 expire_minutes=access_ttl,
                 client_id=client_id,
+                audience=code_info.get("resource"),
             )
 
             # Update client last seen info

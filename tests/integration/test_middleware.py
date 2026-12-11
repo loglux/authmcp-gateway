@@ -627,3 +627,44 @@ async def test_proto_log_not_emitted_for_non_mcp_paths(auth_middleware, caplog):
         await _drive(middleware, _make_scope(path="/health"))
 
     assert _proto_records(caplog) == []
+
+
+# ---------------------------------------------------------------------------
+# Token audience (RFC 8707 / MCP authorization: token must be for this server)
+# ---------------------------------------------------------------------------
+
+
+async def _call_with_token(middleware, token):
+    return await _drive(
+        middleware,
+        _make_scope(path="/mcp", headers={"Authorization": f"Bearer {token}"}),
+        body=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode(),
+    )
+
+
+@pytest.mark.asyncio
+async def test_token_for_this_server_audience_is_accepted(auth_middleware, jwt_cfg):
+    middleware, inner = auth_middleware
+    token = _make_jwt(jwt_cfg, extra={"aud": "https://mcp.example.com"})
+    messages = await _call_with_token(middleware, token)
+    assert _status_of(messages) == 200
+    assert inner.called is True
+
+
+@pytest.mark.asyncio
+async def test_token_issued_for_another_audience_is_rejected(auth_middleware, jwt_cfg):
+    middleware, inner = auth_middleware
+    token = _make_jwt(jwt_cfg, extra={"aud": "https://other-service.example.org"})
+    messages = await _call_with_token(middleware, token)
+    assert _status_of(messages) == 401
+    assert inner.called is False
+
+
+@pytest.mark.asyncio
+async def test_token_without_audience_is_still_accepted(auth_middleware, jwt_cfg):
+    """Tokens issued before audience binding existed carry no `aud`."""
+    middleware, inner = auth_middleware
+    token = _make_jwt(jwt_cfg)
+    messages = await _call_with_token(middleware, token)
+    assert _status_of(messages) == 200
+    assert inner.called is True

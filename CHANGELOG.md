@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.79] - 2026-12-11
+
+### Security
+- Access tokens are now bound to this gateway as their audience (RFC 8707,
+  MCP authorization spec). The `resource` a client sends to `/authorize` is
+  carried through the login form (it used to be dropped from the form's
+  action URL, so it never reached the request that issues the code), stored
+  with the authorization code, and written into the access token as `aud`.
+  Any resource under the gateway's public origin (`/mcp`, `/mcp/{server}`)
+  maps to one audience, the public URL.
+- The MCP endpoints reject a token whose `aud` names something other than
+  this gateway (401). Tokens with no `aud` keep working, so every token
+  already issued stays valid and clients that do not send `resource` are
+  unaffected. An unrecognised or foreign `resource` is logged and ignored,
+  never an error, so an unusual value cannot break login.
+- Fixed: the login form dropped `resource` after a wrong password too; the
+  error re-render now keeps it.
+
+### Notes
+- This is the permissive first stage. Tokens minted through the refresh
+  grant do not carry `aud` yet, so requiring it is deferred until refresh
+  propagates the audience. The `authorization_codes` table gains a
+  `resource` column automatically on startup.
+
 ## [1.2.78] - 2026-12-11
 
 ### Added

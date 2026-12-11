@@ -20,6 +20,7 @@ from .client_store import (
 from .oauth_code_flow import generate_authorization_code
 from .password import verify_password_with_rehash
 from .redirect_uri import redirect_uri_problem
+from .resource_indicator import resolve_resource_audience
 from .user_store import get_user_by_username, try_upgrade_password_hash
 
 logger = logging.getLogger(__name__)
@@ -168,7 +169,14 @@ async def authorize_page(request: Request) -> Response:
     # POST request: process login
     elif request.method == "POST":
         response = await _process_login(
-            request, client_id, redirect_uri, code_challenge, code_challenge_method, state, scope
+            request,
+            client_id,
+            redirect_uri,
+            code_challenge,
+            code_challenge_method,
+            state,
+            scope,
+            resource,
         )
         try:
             config = request.app.state.config
@@ -329,7 +337,8 @@ def _show_login_form(
                 'code_challenge': code_challenge,
                 'code_challenge_method': code_challenge_method,
                 'state': state,
-                'scope': scope
+                'scope': scope,
+                **({'resource': resource} if resource else {})
             })}">
                 <div class="form-group">
                     <label for="username">Username</label>
@@ -362,6 +371,7 @@ async def _process_login(
     code_challenge_method: str,
     state: str,
     scope: str,
+    resource: str = "",
 ) -> Response:
     """Process login and generate authorization code."""
     config = request.app.state.config
@@ -414,6 +424,7 @@ async def _process_login(
             code_challenge_method,
             state,
             scope,
+            resource,
         )
 
     # Verify credentials
@@ -443,6 +454,7 @@ async def _process_login(
             code_challenge_method,
             state,
             scope,
+            resource,
         )
     try_upgrade_password_hash(db_path, user["id"], upgraded_hash, username)
 
@@ -468,6 +480,13 @@ async def _process_login(
             code_challenge_method,
             state,
             scope,
+            resource,
+        )
+
+    audience = resolve_resource_audience(resource, config.mcp_public_url)
+    if resource and not audience:
+        logger.warning(
+            "Ignoring resource=%r from client %s: it does not name this server", resource, client_id
         )
 
     # Generate authorization code
@@ -481,6 +500,7 @@ async def _process_login(
             code_challenge_method=code_challenge_method,
             scope=scope,
             expires_in_seconds=600,  # 10 minutes
+            resource=audience,
         )
 
         logger.info(f"Authorization successful for user {username} (id={user['id']})")
@@ -530,6 +550,7 @@ async def _process_login(
             code_challenge_method,
             state,
             scope,
+            resource,
         )
 
 
@@ -541,10 +562,11 @@ def _show_login_form_with_error(
     code_challenge_method: str,
     state: str,
     scope: str,
+    resource: str = "",
 ) -> HTMLResponse:
     """Show login form with error message."""
     form_html = _show_login_form(
-        client_id, redirect_uri, code_challenge, code_challenge_method, state, scope, ""
+        client_id, redirect_uri, code_challenge, code_challenge_method, state, scope, resource
     )
 
     # Inject error message (escaped to prevent XSS)

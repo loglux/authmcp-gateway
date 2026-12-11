@@ -262,3 +262,59 @@ def test_cleanup_expired(code_db):
     with get_db(code_db, row_factory=None) as conn:
         count = conn.execute("SELECT COUNT(*) FROM authorization_codes").fetchone()[0]
         assert count == 0
+
+
+def test_code_remembers_resource_and_verify_returns_it(code_db):
+    verifier, challenge = _pkce_pair()
+    code = generate_authorization_code(
+        db_path=code_db,
+        user_id=1,
+        client_id="c",
+        redirect_uri="https://x.example/cb",
+        code_challenge=challenge,
+        code_challenge_method="S256",
+        scope="openid",
+        resource="https://mcp.example.com",
+    )
+    info = verify_authorization_code(code_db, code, "c", "https://x.example/cb", verifier)
+    assert info["resource"] == "https://mcp.example.com"
+
+
+def test_code_without_resource_returns_none_resource(code_db):
+    verifier, challenge = _pkce_pair()
+    code = generate_authorization_code(
+        db_path=code_db,
+        user_id=1,
+        client_id="c",
+        redirect_uri="https://x.example/cb",
+        code_challenge=challenge,
+        code_challenge_method="S256",
+        scope="openid",
+    )
+    info = verify_authorization_code(code_db, code, "c", "https://x.example/cb", verifier)
+    assert info["resource"] is None
+
+
+def test_table_created_before_resource_column_gets_migrated(db_path):
+    """Installs upgraded from older versions already have the table."""
+    with get_db(db_path, row_factory=None) as conn:
+        conn.execute("""
+            CREATE TABLE authorization_codes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                code TEXT UNIQUE NOT NULL,
+                user_id INTEGER NOT NULL,
+                client_id TEXT NOT NULL,
+                redirect_uri TEXT NOT NULL,
+                code_challenge TEXT,
+                code_challenge_method TEXT,
+                scope TEXT,
+                expires_at TIMESTAMP NOT NULL,
+                used INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+    create_authorization_code_table(db_path)
+    create_authorization_code_table(db_path)  # idempotent
+    with get_db(db_path, row_factory=None) as conn:
+        columns = [r[1] for r in conn.execute("PRAGMA table_info(authorization_codes)")]
+    assert "resource" in columns

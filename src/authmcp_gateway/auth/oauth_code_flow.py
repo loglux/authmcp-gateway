@@ -30,12 +30,17 @@ def create_authorization_code_table(db_path: str):
                 code_challenge TEXT,
                 code_challenge_method TEXT,
                 scope TEXT,
+                resource TEXT,
                 expires_at TIMESTAMP NOT NULL,
                 used INTEGER DEFAULT 0,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             )
         """)
+        # Tables created before audience binding lack the column.
+        columns = [row[1] for row in conn.execute("PRAGMA table_info(authorization_codes)")]
+        if "resource" not in columns:
+            conn.execute("ALTER TABLE authorization_codes ADD COLUMN resource TEXT")
     logger.info("Authorization codes table initialized")
 
 
@@ -48,6 +53,7 @@ def generate_authorization_code(
     code_challenge_method: Optional[str],
     scope: Optional[str],
     expires_in_seconds: int = 600,  # 10 minutes
+    resource: Optional[str] = None,
 ) -> str:
     """Generate and store authorization code.
 
@@ -60,6 +66,7 @@ def generate_authorization_code(
         code_challenge_method: PKCE challenge method (S256 or plain)
         scope: OAuth scope
         expires_in_seconds: Code expiration time in seconds
+        resource: Audience (resource server) the resulting token is bound to
 
     Returns:
         Authorization code
@@ -72,8 +79,8 @@ def generate_authorization_code(
             """
             INSERT INTO authorization_codes
             (code, user_id, client_id, redirect_uri, code_challenge,
-             code_challenge_method, scope, expires_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             code_challenge_method, scope, expires_at, resource)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
             (
                 code,
@@ -84,6 +91,7 @@ def generate_authorization_code(
                 code_challenge_method,
                 scope,
                 expires_at,
+                resource,
             ),
         )
 
@@ -164,7 +172,7 @@ def verify_authorization_code(
 
     logger.info(f"Authorization code verified for user {row['user_id']}")
 
-    return {"user_id": row["user_id"], "scope": row["scope"]}
+    return {"user_id": row["user_id"], "scope": row["scope"], "resource": row["resource"]}
 
 
 def cleanup_expired_codes(db_path: str):
