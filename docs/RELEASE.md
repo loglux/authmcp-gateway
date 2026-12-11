@@ -110,7 +110,7 @@ The repo ships a `Makefile` with the build/upload/tag flow:
 ```bash
 make build           # rebuild CSS + build sdist/wheel
 make publish         # build + upload to PyPI
-make tag             # create and push git tag v$(VERSION)
+make tag             # push git tag v$(VERSION) and create its GitHub Release from CHANGELOG
 make docker-release  # rebuild & restart container with current GIT_COMMIT (Step 7)
 ```
 

@@ -1,5 +1,5 @@
 .PHONY: help install install-dev format lint typecheck test test-slow test-all test-cov \
-        css build publish tag clean docker-up docker-down docker-logs \
+        css build publish tag github-release clean docker-up docker-down docker-logs \
         docker-release run version
 
 # Project paths
@@ -72,9 +72,23 @@ publish: build ## Build and upload to PyPI (then run `make tag`)
 	twine upload dist/authmcp_gateway-$(VERSION)*
 	@echo "==> Done. Run 'make tag' to push git tag v$(VERSION)."
 
-tag: ## Create and push git tag for current version
+tag: ## Create and push git tag for current version, then its GitHub Release
 	@echo "==> Tagging v$(VERSION)..."
-	@git tag "v$(VERSION)" 2>/dev/null && git push --tags || echo "    Tag v$(VERSION) already exists, skipping"
+	@git rev-parse -q --verify "refs/tags/v$(VERSION)" >/dev/null || git tag "v$(VERSION)"
+	@git push origin "v$(VERSION)"
+	@$(MAKE) --no-print-directory github-release
+
+github-release: ## Create the GitHub Release for current version from its CHANGELOG section
+	@echo "==> GitHub Release v$(VERSION)..."
+	@if gh release view "v$(VERSION)" >/dev/null 2>&1; then \
+		echo "    Release v$(VERSION) already exists, skipping"; \
+	else \
+		notes=$$(mktemp); \
+		awk -v v="$(VERSION)" 'index($$0, "## [" v "]") == 1 {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > "$$notes"; \
+		if [ ! -s "$$notes" ]; then echo "    No CHANGELOG section for $(VERSION)"; rm -f "$$notes"; exit 1; fi; \
+		gh release create "v$(VERSION)" --title "v$(VERSION)" --notes-file "$$notes" --verify-tag; \
+		rc=$$?; rm -f "$$notes"; exit $$rc; \
+	fi
 
 version: ## Show current version
 	@echo $(VERSION)
