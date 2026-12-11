@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.75] - 2026-12-11
+
+### Added
+- `MCP-PROTO` log line on every request to `/mcp` and `/mcp/{server}`
+  (before authentication, so rejected requests are counted too): the
+  `MCP-Protocol-Version` header, the `protocolVersion` a client declares on
+  `initialize`, the keys of `params._meta`, whether `Mcp-Session-Id` was
+  sent, and a truncated user agent. Observation only, no behaviour change.
+  Purpose: find out which MCP revisions real clients (claude.ai, ChatGPT,
+  Codex, Claude Code) speak before adding support for 2026-07-28. Credentials
+  are never logged.
+
 ## [1.2.74] - 2026-10-20
 
 ### Fixed

@@ -3,7 +3,7 @@
 import json
 import logging
 import sqlite3
-from typing import Optional, Set
+from typing import Any, Optional, Set
 
 import jwt
 from starlette.requests import Request
@@ -99,6 +99,32 @@ def _unauthorized(mcp_public_url: str, scopes: Optional[str] = None) -> Response
         {"detail": "Unauthorized"},
         status_code=401,
         headers={"WWW-Authenticate": _auth_challenge_header(mcp_public_url, scopes)},
+    )
+
+
+def _log_protocol_signals(request: Request, path: str, method: Any, payload: Any) -> None:
+    """Log which protocol-version signals an MCP client sent.
+
+    Observation only (no behaviour change): lets us measure which MCP
+    revisions real clients speak before adding support for a new one.
+    Never logs credentials, only header presence/values that identify the
+    protocol and the client.
+    """
+    params = payload.get("params") if isinstance(payload, dict) else None
+    params = params if isinstance(params, dict) else {}
+    meta = params.get("_meta")
+    meta_keys = sorted(str(k) for k in meta)[:10] if isinstance(meta, dict) else []
+    user_agent = (request.headers.get("user-agent") or "")[:120]
+    logger.info(
+        "MCP-PROTO path=%s method=%s proto_header=%r init_version=%r meta_keys=%s "
+        "session_header=%s ua=%r",
+        path,
+        method,
+        request.headers.get("mcp-protocol-version"),
+        params.get("protocolVersion"),
+        meta_keys,
+        "mcp-session-id" in request.headers,
+        user_agent,
     )
 
 
@@ -225,6 +251,8 @@ class McpAuthMiddleware:
         except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as e:
             payload = {}
             logger.warning("Invalid JSON payload for MCP request: %s", e)
+
+        _log_protocol_signals(request, path, method, payload)
 
         # Create a replay receive so downstream can read the body again
         body_sent = False

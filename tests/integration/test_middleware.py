@@ -532,3 +532,98 @@ async def test_content_type_fix_passes_through_websocket_scope():
 
     await middleware({"type": "websocket"}, receive, send)
     assert inner.called is True
+
+
+# ---------------------------------------------------------------------------
+# Protocol-observation log line (MCP-PROTO)
+# ---------------------------------------------------------------------------
+
+
+def _proto_records(caplog):
+    return [r.getMessage() for r in caplog.records if r.getMessage().startswith("MCP-PROTO ")]
+
+
+@pytest.mark.asyncio
+async def test_proto_log_records_version_header_and_meta_keys(auth_middleware, caplog):
+    """Every MCP request logs which protocol signals the client sent, even
+    when the request is then rejected with 401, so real client behaviour can
+    be measured before any protocol migration."""
+    middleware, _ = auth_middleware
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "x", "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}},
+    }
+    with caplog.at_level("INFO", logger="authmcp_gateway.middleware"):
+        await _drive(
+            middleware,
+            _make_scope(
+                path="/mcp",
+                headers={"MCP-Protocol-Version": "2026-07-28", "User-Agent": "probe/1.0"},
+            ),
+            body=json.dumps(body).encode(),
+        )
+
+    lines = _proto_records(caplog)
+    assert len(lines) == 1
+    line = lines[0]
+    assert "method=tools/call" in line
+    assert "proto_header='2026-07-28'" in line
+    assert "io.modelcontextprotocol/protocolVersion" in line
+    assert "probe/1.0" in line
+
+
+@pytest.mark.asyncio
+async def test_proto_log_records_initialize_declared_version(auth_middleware, caplog):
+    """For legacy clients the only version signal is params.protocolVersion
+    on initialize; it must be captured."""
+    middleware, _ = auth_middleware
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {"protocolVersion": "2025-06-18", "clientInfo": {"name": "c"}},
+    }
+    with caplog.at_level("INFO", logger="authmcp_gateway.middleware"):
+        await _drive(middleware, _make_scope(path="/mcp"), body=json.dumps(body).encode())
+
+    line = _proto_records(caplog)[0]
+    assert "method=initialize" in line
+    assert "init_version='2025-06-18'" in line
+    assert "proto_header=None" in line
+
+
+@pytest.mark.asyncio
+async def test_proto_log_never_contains_credentials(auth_middleware, caplog):
+    middleware, _ = auth_middleware
+    secret = "super-secret-bearer-value"
+    with caplog.at_level("INFO", logger="authmcp_gateway.middleware"):
+        await _drive(
+            middleware,
+            _make_scope(path="/mcp", headers={"Authorization": f"Bearer {secret}"}),
+            body=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode(),
+        )
+
+    assert _proto_records(caplog)
+    assert secret not in caplog.text.replace("token_len", "")
+    assert all(secret not in line for line in _proto_records(caplog))
+
+
+@pytest.mark.asyncio
+async def test_proto_log_tolerates_unparseable_body(auth_middleware, caplog):
+    middleware, _ = auth_middleware
+    with caplog.at_level("INFO", logger="authmcp_gateway.middleware"):
+        messages = await _drive(middleware, _make_scope(path="/mcp"), body=b"not json")
+
+    assert _status_of(messages) == 401
+    assert len(_proto_records(caplog)) == 1
+
+
+@pytest.mark.asyncio
+async def test_proto_log_not_emitted_for_non_mcp_paths(auth_middleware, caplog):
+    middleware, _ = auth_middleware
+    with caplog.at_level("INFO", logger="authmcp_gateway.middleware"):
+        await _drive(middleware, _make_scope(path="/health"))
+
+    assert _proto_records(caplog) == []
