@@ -247,11 +247,16 @@ class McpAuthMiddleware:
         request_id = None
         try:
             payload = json.loads(body.decode("utf-8") or "{}")
-            method = payload.get("method")
-            request_id = payload.get("id")
         except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as e:
             payload = {}
             logger.warning("Invalid JSON payload for MCP request: %s", e)
+        if not isinstance(payload, dict):
+            # Valid JSON that is not a request object (e.g. a batch array):
+            # no method to authorize on; the handler answers -32600.
+            logger.warning("MCP request body is %s, not an object", type(payload).__name__)
+            payload = {}
+        method = payload.get("method")
+        request_id = payload.get("id")
 
         _log_protocol_signals(request, path, method, payload)
 

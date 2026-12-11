@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.82] - 2026-12-11
+
+### Fixed
+- A request body that is valid JSON but not an object (a batch array, a
+  number, a string, `null`) made the authentication middleware raise
+  `AttributeError` (`payload.get` on a list) and the client received a bare
+  `500 Internal Server Error` before the handler could answer. The body is
+  now treated as having no method: on `/mcp` the request gets the usual 401,
+  and on `/mcp/{server}` it reaches the handler, which answers `-32600`
+  (added in 1.2.81). Found by calling a batch array against the running
+  gateway after the 1.2.81 release.
+
 ## [1.2.81] - 2026-12-11
 
 ### Fixed

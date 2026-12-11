@@ -668,3 +668,26 @@ async def test_token_without_audience_is_still_accepted(auth_middleware, jwt_cfg
     messages = await _call_with_token(middleware, token)
     assert _status_of(messages) == 200
     assert inner.called is True
+
+
+# ---------------------------------------------------------------------------
+# Bodies that are valid JSON but not a request object
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body", [b'[{"jsonrpc":"2.0","id":1,"method":"ping"}]', b"42", b'"x"', b"null"]
+)
+async def test_non_object_json_body_does_not_crash_the_middleware(auth_middleware, body):
+    """A batch array used to raise AttributeError (payload.get on a list) and
+    reach the client as a bare 500 before the handler could answer."""
+    middleware, inner = auth_middleware
+
+    gateway = await _drive(middleware, _make_scope(path="/mcp"), body=body)
+    assert _status_of(gateway) == 401
+    assert inner.called is False
+
+    per_server = await _drive(middleware, _make_scope(path="/mcp/rag"), body=body)
+    assert _status_of(per_server) == 200
+    assert inner.called is True
