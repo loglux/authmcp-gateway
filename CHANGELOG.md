@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.81] - 2026-12-11
+
+### Fixed
+- `tools/call` for an unknown tool returned `-32601` (method not found). Every
+  MCP revision from 2025-03-26 to 2026-07-28 specifies `-32602` (invalid
+  params, "Unknown tool"). Codex-style direct calls, where the tool name is
+  the JSON-RPC method itself, keep `-32601` because there the name really is
+  an unknown method.
+- `resources/read` for a missing resource returned `-32602`. Revisions before
+  2026-07-28 specify `-32002`, and 2026-07-28 tells clients to accept it from
+  servers for backwards compatibility, so `-32002` is now returned.
+- Unparseable JSON is now a parse error (`-32700`, `id: null`) and a body that
+  is valid JSON but not a request object, such as a batch array (batching is
+  not supported and was removed from the spec in 2025-06-18) or a number, is
+  `-32600`; both used to surface as an internal error (`-32603`).
+- The request `id` is now echoed in every error. An id of `0` was replaced by
+  `1` for unknown methods because of a truthiness check, and unexpected
+  errors always carried `id: 1`.
+- `params` that is not an object now gives `-32602` instead of an internal
+  error.
+- `initialize` reported `serverInfo.version` as a hard-coded `"2.0.0"`; it now
+  reports the installed package version.
+
+### Not changed
+- Unknown methods still get `-32601` with HTTP 200 and the gateway does not
+  answer `server/discover` or reject `MCP-Protocol-Version: 2026-07-28`. A
+  2026-07-28 client probes with `server/discover` first and falls back to
+  `initialize` only because that error is not one it recognises.
+
 ## [1.2.80] - 2026-12-11
 
 ### Fixed

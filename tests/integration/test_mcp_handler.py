@@ -223,13 +223,75 @@ async def test_dispatch_top_level_exception_returns_minus_32603(handler, fake_pr
 
 @pytest.mark.asyncio
 async def test_dispatch_handles_invalid_json_body(handler):
-    """request.json() raising surfaces as -32603 internal error."""
+    """Unparseable JSON is a JSON-RPC parse error (-32700) with a null id."""
     request = _make_request(body={"jsonrpc": "2.0", "id": 1, "method": "ping"})
     request.json = AsyncMock(side_effect=json.JSONDecodeError("invalid", "", 0))
 
     response = await handler.handle_request(request)
     body = _body(response)
-    assert body["error"]["code"] == -32603
+    assert body["error"]["code"] == -32700
+    assert body["id"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload", [[{"jsonrpc": "2.0", "id": 1, "method": "ping"}], 42, "x", None]
+)
+async def test_dispatch_rejects_non_object_body_as_invalid_request(handler, payload):
+    """JSON that parses but is not a request object (including a batch array,
+    which the gateway does not support) is -32600, not an internal error."""
+    request = _make_request(body={})
+    request.json = AsyncMock(return_value=payload)
+
+    body = _body(await handler.handle_request(request))
+
+    assert body["error"]["code"] == -32600
+    assert body["id"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("request_id", [0, "abc-1", 7])
+async def test_error_responses_echo_the_request_id(handler, fake_proxy, request_id):
+    """An id of 0 used to be replaced by 1 because of a truthiness check."""
+    unknown = _body(
+        await handler.handle_request(
+            _make_request(body={"jsonrpc": "2.0", "id": request_id, "method": "unknown/method"})
+        )
+    )
+    assert unknown["id"] == request_id
+
+    fake_proxy.list_tools.side_effect = RuntimeError("boom")
+    internal = _body(
+        await handler.handle_request(
+            _make_request(body={"jsonrpc": "2.0", "id": request_id, "method": "tools/list"})
+        )
+    )
+    assert internal["id"] == request_id
+
+
+@pytest.mark.asyncio
+async def test_non_object_params_are_invalid_params_not_internal_error(handler):
+    body = _body(
+        await handler.handle_request(
+            _make_request(body={"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": [1]})
+        )
+    )
+
+    assert body["error"]["code"] == -32602
+    assert body["id"] == 5
+
+
+@pytest.mark.asyncio
+async def test_initialize_reports_the_package_version(handler):
+    from authmcp_gateway import __version__
+
+    body = _body(
+        await handler.handle_request(
+            _make_request(body={"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+        )
+    )
+
+    assert body["result"]["serverInfo"]["version"] == __version__
 
 
 # ---------------------------------------------------------------------------
@@ -393,7 +455,9 @@ async def test_tools_call_invalid_response_returns_minus_32603(handler, fake_pro
 
 
 @pytest.mark.asyncio
-async def test_tools_call_tool_not_found_returns_minus_32601(handler, fake_proxy):
+async def test_tools_call_tool_not_found_returns_minus_32602(handler, fake_proxy):
+    """Every MCP revision (2025-03-26 to 2026-07-28) specifies -32602 for an
+    unknown tool in tools/call."""
     fake_proxy.call_tool.side_effect = ToolNotFoundError("no such tool: x")
 
     response = await handler.handle_request(
@@ -407,6 +471,21 @@ async def test_tools_call_tool_not_found_returns_minus_32601(handler, fake_proxy
         )
     )
     body = _body(response)
+    assert body["error"]["code"] == -32602
+
+
+@pytest.mark.asyncio
+async def test_direct_style_call_of_unknown_tool_stays_method_not_found(handler, fake_proxy):
+    """Codex-style calls use the tool name as the method, so an unknown name
+    really is an unknown method (-32601)."""
+    fake_proxy.call_tool.side_effect = ToolNotFoundError("no such tool: x")
+
+    body = _body(
+        await handler.handle_request(
+            _make_request(body={"jsonrpc": "2.0", "id": 1, "method": "my_tool", "params": {}})
+        )
+    )
+
     assert body["error"]["code"] == -32601
 
 
@@ -512,7 +591,9 @@ async def test_resources_read_resource_not_found(handler, fake_proxy):
         )
     )
     body = _body(response)
-    assert body["error"]["code"] == -32602
+    # -32002 is the resource-not-found code in every revision before 2026-07-28
+    # (which accepts it from servers for backwards compatibility).
+    assert body["error"]["code"] == -32002
 
 
 @pytest.mark.asyncio

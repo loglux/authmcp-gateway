@@ -3,6 +3,7 @@
 Supports full MCP protocol: tools, resources, prompts, completions, ping.
 """
 
+import json
 import logging
 import sqlite3
 import time
@@ -11,6 +12,7 @@ from typing import Any, Dict, Optional, Union
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from authmcp_gateway import __version__
 from authmcp_gateway.utils import get_request_ip
 
 from ._exceptions import PROXY_DISCOVERY_DB_ERRORS
@@ -36,9 +38,23 @@ class McpHandler:
         """
         try:
             data = await request.json()
-            jsonrpc_id = data.get("id")
-            method = data.get("method")
-            params = data.get("params", {})
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return self._error_response(None, -32700, "Parse error")
+        if not isinstance(data, dict):
+            return self._error_response(
+                None,
+                -32600,
+                "Invalid Request: expected a JSON-RPC request object "
+                "(batch requests are not supported)",
+            )
+        jsonrpc_id: Any = data.get("id")
+
+        try:
+            method: Any = data.get("method")
+            raw_params: Any = data.get("params", {})
+            if not isinstance(raw_params, dict):
+                return self._error_response(jsonrpc_id, -32602, "params must be an object")
+            params: Any = raw_params
 
             logger.debug(
                 f"MCP request: method={method}, params={params}, server_name={server_name}"
@@ -118,11 +134,11 @@ class McpHandler:
                 if method and "/" not in method:
                     logger.info(f"Direct JSON-RPC tool call: {method} (Codex-style)")
                     return await self._handle_tool_call(
-                        jsonrpc_id, method, params, user_id, server_name, request
+                        jsonrpc_id, method, params, user_id, server_name, request, direct_call=True
                     )
 
                 logger.warning(f"Unknown MCP method: {method}")
-                return self._error_response(jsonrpc_id or 1, -32601, f"Method not found: {method}")
+                return self._error_response(jsonrpc_id, -32601, f"Method not found: {method}")
 
         except Exception as e:  # noqa: BLE001 — outer JSON-RPC last-resort
             # Top-level dispatcher backstop. Any exception that escapes the
@@ -130,7 +146,7 @@ class McpHandler:
             # as JSON-RPC -32603 (internal error) so we never leak a Python
             # traceback through the MCP transport.
             logger.exception(f"Error handling MCP request: {e}")
-            return self._error_response(1, -32603, f"Internal error: {str(e)}")
+            return self._error_response(jsonrpc_id, -32603, f"Internal error: {str(e)}")
 
     # ========================================================================
     # INITIALIZE
@@ -178,7 +194,7 @@ class McpHandler:
                 "result": {
                     "protocolVersion": MCP_PROTOCOL_VERSION,
                     "capabilities": capabilities,
-                    "serverInfo": {"name": display_name, "version": "2.0.0"},
+                    "serverInfo": {"name": display_name, "version": __version__},
                 },
             }
         )
@@ -249,8 +265,14 @@ class McpHandler:
         user_id: Optional[int],
         server_name: Optional[str] = None,
         request: Optional[Request] = None,
+        direct_call: bool = False,
     ) -> JSONResponse:
-        """Handle tools/call request."""
+        """Handle tools/call request.
+
+        ``direct_call`` marks Codex-style requests where the tool name is the
+        JSON-RPC method itself: an unknown name is then an unknown method
+        (-32601), whereas an unknown tool in ``tools/call`` is -32602.
+        """
         if not tool_name:
             return self._error_response(jsonrpc_id, -32602, "Missing required parameter: name")
 
@@ -321,7 +343,7 @@ class McpHandler:
                 request_id=jsonrpc_id,
                 request=request,
             )
-            return self._error_response(jsonrpc_id, -32601, str(e))
+            return self._error_response(jsonrpc_id, -32601 if direct_call else -32602, str(e))
 
         except PermissionError as e:
             logger.warning(f"Permission denied: {e}")
@@ -437,7 +459,7 @@ class McpHandler:
                 response_time_ms=self._elapsed(start_time),
                 request=request,
             )
-            return self._error_response(jsonrpc_id, -32602, str(e))
+            return self._error_response(jsonrpc_id, -32002, str(e))
 
         except PermissionError as e:
             return self._error_response(jsonrpc_id, -32000, str(e))
@@ -706,7 +728,7 @@ class McpHandler:
             # file-based logger; failures here must not abort the request.
             logger.error(f"Failed to log MCP request: {log_err}")
 
-    def _error_response(self, jsonrpc_id: int, code: int, message: str) -> JSONResponse:
+    def _error_response(self, jsonrpc_id: Any, code: int, message: str) -> JSONResponse:
         """Create JSON-RPC error response."""
         return JSONResponse(
             {"jsonrpc": "2.0", "id": jsonrpc_id, "error": {"code": code, "message": message}},
