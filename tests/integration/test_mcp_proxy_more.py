@@ -1293,3 +1293,180 @@ async def test_call_tool_inflight_dedup_lets_second_caller_await_first(db_path, 
     # Both got a result with gateway metadata; data2 went through inflight path.
     assert data1["result"]["_meta"]["tool_name"] == "wa_send_message"
     assert data2["result"]["_meta"]["tool_name"] == "wa_send_message"
+
+
+# ---------------------------------------------------------------------------
+# Backend pagination (nextCursor) and resources/read via URI templates
+# ---------------------------------------------------------------------------
+
+
+def _paged(pages, key, calls):
+    """Fake _proxy_jsonrpc serving `pages` (list of item lists) via nextCursor."""
+
+    async def fake_jsonrpc(server, method, params=None, **_):
+        calls.append((method, params))
+        cursor = (params or {}).get("cursor")
+        index = 0 if cursor is None else int(cursor)
+        result = {key: pages[index]}
+        if index + 1 < len(pages):
+            result["nextCursor"] = str(index + 1)
+        return {"result": result}
+
+    return fake_jsonrpc
+
+
+@pytest.fixture
+def paged_proxy(db_path, monkeypatch):
+    proxy = McpProxy(db_path)
+
+    async def fake_ensure_session(_server):
+        proxy._capabilities_cache[1] = {"tools": {}, "resources": {}, "prompts": {}}
+
+    monkeypatch.setattr(proxy, "_ensure_session", fake_ensure_session)
+    monkeypatch.setattr(proxy_mod, "update_server_health", lambda *a, **k: None)
+    return proxy
+
+
+@pytest.mark.asyncio
+async def test_tools_from_every_backend_page_are_collected(paged_proxy, monkeypatch):
+    calls = []
+    pages = [[{"name": "a"}, {"name": "b"}], [{"name": "c"}], [{"name": "d"}]]
+    monkeypatch.setattr(paged_proxy, "_proxy_jsonrpc", _paged(pages, "tools", calls))
+
+    tools = await paged_proxy._fetch_tools_from_server({"id": 1, "name": "A"})
+
+    assert [t["name"] for t in tools] == ["a", "b", "c", "d"]
+    assert [c[1] for c in calls] == [None, {"cursor": "1"}, {"cursor": "2"}]
+    assert all(t["_server_id"] == 1 for t in tools)
+
+
+@pytest.mark.asyncio
+async def test_resources_and_prompts_follow_cursors_too(paged_proxy, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        paged_proxy,
+        "_proxy_jsonrpc",
+        _paged([[{"uri": "r://1"}], [{"uri": "r://2"}]], "resources", calls),
+    )
+    resources = await paged_proxy._fetch_resources_from_server({"id": 1, "name": "A"})
+    assert [r["uri"] for r in resources] == ["r://1", "r://2"]
+
+    paged_proxy._prompts_cache.clear()
+    monkeypatch.setattr(
+        paged_proxy, "_proxy_jsonrpc", _paged([[{"name": "p1"}], [{"name": "p2"}]], "prompts", [])
+    )
+    prompts = await paged_proxy._fetch_prompts_from_server({"id": 1, "name": "A"})
+    assert [p["name"] for p in prompts] == ["p1", "p2"]
+
+
+@pytest.mark.asyncio
+async def test_resource_templates_follow_cursors(db_path, monkeypatch):
+    proxy = McpProxy(db_path)
+    monkeypatch.setattr(proxy, "_get_servers", lambda **_: [{"id": 1, "name": "A"}])
+    pages = [[{"uriTemplate": "a://{x}"}], [{"uriTemplate": "b://{x}"}]]
+    monkeypatch.setattr(proxy, "_proxy_jsonrpc", _paged(pages, "resourceTemplates", []))
+
+    templates = await proxy.list_resource_templates()
+
+    assert [t["uriTemplate"] for t in templates] == ["a://{x}", "b://{x}"]
+
+
+@pytest.mark.asyncio
+async def test_a_repeating_cursor_cannot_loop_forever(paged_proxy, monkeypatch):
+    calls = []
+
+    async def stuck(server, method, params=None, **_):
+        calls.append(params)
+        return {"result": {"tools": [{"name": f"t{len(calls)}"}], "nextCursor": "same"}}
+
+    monkeypatch.setattr(paged_proxy, "_proxy_jsonrpc", stuck)
+
+    tools = await paged_proxy._fetch_tools_from_server({"id": 1, "name": "A"})
+
+    assert len(calls) <= 3
+    assert len(tools) == len(calls)
+
+
+@pytest.mark.asyncio
+async def test_page_count_is_capped(paged_proxy, monkeypatch):
+    calls = []
+
+    async def endless(server, method, params=None, **_):
+        calls.append(params)
+        return {"result": {"tools": [{"name": f"t{len(calls)}"}], "nextCursor": f"c{len(calls)}"}}
+
+    monkeypatch.setattr(paged_proxy, "_proxy_jsonrpc", endless)
+
+    await paged_proxy._fetch_tools_from_server({"id": 1, "name": "A"})
+
+    assert len(calls) == 50
+
+
+@pytest.mark.asyncio
+async def test_unpaginated_backend_costs_a_single_request(paged_proxy, monkeypatch):
+    calls = []
+    monkeypatch.setattr(paged_proxy, "_proxy_jsonrpc", _paged([[{"name": "only"}]], "tools", calls))
+
+    tools = await paged_proxy._fetch_tools_from_server({"id": 1, "name": "A"})
+
+    assert [t["name"] for t in tools] == ["only"]
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_resource_uri_built_from_a_template_routes_to_that_backend(db_path, monkeypatch):
+    proxy = McpProxy(db_path)
+    s_a, s_b = {"id": 1, "name": "A"}, {"id": 2, "name": "B"}
+    monkeypatch.setattr(proxy, "_get_servers", lambda **_: [s_a, s_b])
+
+    async def fake_fetch(server):
+        return []
+
+    async def fake_jsonrpc(server, method, params=None, **_):
+        if method == "resources/templates/list":
+            if server["id"] == 2:
+                return {"result": {"resourceTemplates": [{"uriTemplate": "notes://{id}"}]}}
+            return {"result": {"resourceTemplates": [{"uriTemplate": "files:///{name}"}]}}
+        return {"result": {"contents": []}}
+
+    monkeypatch.setattr(proxy, "_fetch_resources_from_server", fake_fetch)
+    monkeypatch.setattr(proxy, "_proxy_jsonrpc", fake_jsonrpc)
+
+    server = await proxy._route_resource_to_server("notes://42")
+
+    assert server == s_b
+
+
+@pytest.mark.asyncio
+async def test_exact_listed_uri_still_wins_over_templates(db_path, monkeypatch):
+    proxy = McpProxy(db_path)
+    s_a, s_b = {"id": 1, "name": "A"}, {"id": 2, "name": "B"}
+    monkeypatch.setattr(proxy, "_get_servers", lambda **_: [s_a, s_b])
+
+    async def fake_fetch(server):
+        return [{"uri": "notes://42"}] if server["id"] == 1 else []
+
+    async def fake_jsonrpc(server, method, params=None, **_):
+        return {"result": {"resourceTemplates": [{"uriTemplate": "notes://{id}"}]}}
+
+    monkeypatch.setattr(proxy, "_fetch_resources_from_server", fake_fetch)
+    monkeypatch.setattr(proxy, "_proxy_jsonrpc", fake_jsonrpc)
+
+    assert await proxy._route_resource_to_server("notes://42") == s_a
+
+
+@pytest.mark.asyncio
+async def test_uri_matching_no_resource_and_no_template_is_not_found(db_path, monkeypatch):
+    proxy = McpProxy(db_path)
+    monkeypatch.setattr(proxy, "_get_servers", lambda **_: [{"id": 1, "name": "A"}])
+
+    async def fake_fetch(server):
+        return []
+
+    async def fake_jsonrpc(server, method, params=None, **_):
+        return {"result": {"resourceTemplates": [{"uriTemplate": "files:///{name}"}]}}
+
+    monkeypatch.setattr(proxy, "_fetch_resources_from_server", fake_fetch)
+    monkeypatch.setattr(proxy, "_proxy_jsonrpc", fake_jsonrpc)
+
+    assert await proxy._route_resource_to_server("notes://42") is None

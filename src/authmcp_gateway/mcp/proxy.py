@@ -29,12 +29,18 @@ from .store import (
     list_mcp_servers,
     update_server_health,
 )
+from .uri_template import uri_template_matches
 
 logger = logging.getLogger(__name__)
 _MCP_DEBUG = os.getenv("MCP_DEBUG", "").lower() in ("1", "true", "yes", "on")
 _IDEMPOTENCY_KEY_FIELD = "idempotency_key"
 _IDEMPOTENCY_VALUES = frozenset({"unsupported", "supported", "required"})
 _RETRY_VALUES = frozenset({"never", "safe", "safe_with_idempotency"})
+
+
+# Upper bound on pages followed per list call; a backend that never stops
+# returning nextCursor must not hold a request open forever.
+_MAX_LIST_PAGES = 50
 
 
 def normalize_server_name(name: str) -> str:
@@ -536,6 +542,49 @@ class McpProxy:
         if server_id not in self._session_ids:
             await self._fetch_capabilities_from_server(server)
 
+    async def _list_all_pages(
+        self, server: Dict[str, Any], method: str, key: str
+    ) -> Tuple[Dict[str, Any], Optional[List[Dict[str, Any]]]]:
+        """Call a list method and follow ``nextCursor`` until the backend is done.
+
+        Returns the first response (for error reporting) and the combined
+        items, or None for the items when the first response is not a valid
+        list result. Later-page failures keep what was already collected.
+        """
+        first = await self._proxy_jsonrpc(server, method)
+        result = first.get("result")
+        if not isinstance(result, dict) or key not in result:
+            return first, None
+
+        items = list(result[key])
+        cursor = result.get("nextCursor")
+        seen: set = set()
+        pages = 1
+        while isinstance(cursor, str) and pages < _MAX_LIST_PAGES:
+            if cursor in seen:
+                logger.warning("%s from %s repeated a cursor; stopping", method, server["name"])
+                break
+            seen.add(cursor)
+            try:
+                page = await self._proxy_jsonrpc(server, method, {"cursor": cursor})
+            except PROXY_TRANSPORT_ERRORS as exc:
+                logger.warning(
+                    "%s page %d from %s failed: %s", method, pages + 1, server["name"], exc
+                )
+                break
+            page_result = page.get("result")
+            if not isinstance(page_result, dict) or key not in page_result:
+                logger.warning("%s page %d from %s is invalid", method, pages + 1, server["name"])
+                break
+            items.extend(page_result[key])
+            cursor = page_result.get("nextCursor")
+            pages += 1
+        else:
+            if isinstance(cursor, str):
+                logger.warning("%s from %s truncated after %d pages", method, server["name"], pages)
+
+        return first, items
+
     async def _fetch_tools_from_server(self, server: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Fetch tools list from a backend MCP server."""
         server_id = server["id"]
@@ -549,10 +598,10 @@ class McpProxy:
         await self._ensure_session(server)
 
         try:
-            data = await self._proxy_jsonrpc(server, "tools/list")
+            data, listed = await self._list_all_pages(server, "tools/list", "tools")
 
-            if "result" in data and "tools" in data["result"]:
-                tools = cast(List[Dict[str, Any]], data["result"]["tools"])
+            if listed is not None:
+                tools = cast(List[Dict[str, Any]], listed)
                 for tool in tools:
                     tool["_server_id"] = server_id
                     tool["_server_name"] = server_name
@@ -805,10 +854,10 @@ class McpProxy:
             return []
 
         try:
-            data = await self._proxy_jsonrpc(server, "resources/list")
+            _data, listed = await self._list_all_pages(server, "resources/list", "resources")
 
-            if "result" in data and "resources" in data["result"]:
-                resources = cast(List[Dict[str, Any]], data["result"]["resources"])
+            if listed is not None:
+                resources = cast(List[Dict[str, Any]], listed)
                 for r in resources:
                     r["_server_id"] = server_id
                     r["_server_name"] = server_name
@@ -880,7 +929,31 @@ class McpProxy:
                 )
                 continue
 
+        # Not a listed resource: a client may read any URI built from a
+        # resource template, so look for a backend whose template fits.
+        for server in servers:
+            for template in await self._fetch_templates_from_server(server):
+                if uri_template_matches(template.get("uriTemplate"), uri):
+                    return server
+
         return None
+
+    async def _fetch_templates_from_server(self, server: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Fetch resource templates from one backend (all pages), tagged with the server."""
+        try:
+            _data, listed = await self._list_all_pages(
+                server, "resources/templates/list", "resourceTemplates"
+            )
+        except PROXY_TRANSPORT_ERRORS as exc:
+            logger.debug(
+                "resources/templates/list not available on %s: %s", server.get("name"), exc
+            )
+            return []
+        templates = cast(List[Dict[str, Any]], listed or [])
+        for t in templates:
+            t["_server_id"] = server["id"]
+            t["_server_name"] = server["name"]
+        return templates
 
     async def list_resource_templates(
         self, user_id: Optional[int] = None, server_name: Optional[str] = None
@@ -890,26 +963,9 @@ class McpProxy:
         if not servers:
             return []
 
-        async def fetch_one(server: Dict[str, Any]) -> List[Dict[str, Any]]:
-            try:
-                data = await self._proxy_jsonrpc(server, "resources/templates/list")
-                templates = cast(
-                    List[Dict[str, Any]],
-                    data.get("result", {}).get("resourceTemplates", []),
-                )
-                for t in templates:
-                    t["_server_id"] = server["id"]
-                    t["_server_name"] = server["name"]
-                return templates
-            except PROXY_TRANSPORT_ERRORS as exc:
-                logger.debug(
-                    "resources/templates/list not available on %s: %s",
-                    server.get("name"),
-                    exc,
-                )
-                return []
-
-        results = await asyncio.gather(*[fetch_one(s) for s in servers], return_exceptions=True)
+        results = await asyncio.gather(
+            *[self._fetch_templates_from_server(s) for s in servers], return_exceptions=True
+        )
 
         all_templates = []
         for result in results:
@@ -954,10 +1010,10 @@ class McpProxy:
         await self._ensure_session(server)
 
         try:
-            data = await self._proxy_jsonrpc(server, "prompts/list")
+            _data, listed = await self._list_all_pages(server, "prompts/list", "prompts")
 
-            if "result" in data and "prompts" in data["result"]:
-                prompts = cast(List[Dict[str, Any]], data["result"]["prompts"])
+            if listed is not None:
+                prompts = cast(List[Dict[str, Any]], listed)
                 for p in prompts:
                     p["_server_id"] = server_id
                     p["_server_name"] = server_name

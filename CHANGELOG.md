@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.80] - 2026-12-11
+
+### Fixed
+- The gateway read only the first page of `tools/list`, `resources/list`,
+  `prompts/list` and `resources/templates/list` from a backend. A backend
+  that paginates (returns `nextCursor`) therefore lost every item after the
+  first page without any error. All pages are now followed, with a repeated
+  cursor stopping the loop and a cap of 50 pages per call. A backend that
+  does not paginate still costs one request, and a failing later page keeps
+  the items already collected. Towards clients nothing changes: the gateway
+  returns the combined list in one response, which pagination leaves to the
+  server.
+- `resources/read` only worked for URIs that appeared in `resources/list`.
+  A client may read any URI built from an advertised resource template, so
+  such a URI was reported as not found. When no listed resource matches, the
+  gateway now routes the URI to the backend whose template fits it (RFC 6570
+  operators `{x}`, `{+x}`, `{#x}`, `{/x}`, `{.x}`, `{;x}`, `{?x}`, `{&x}`).
+  A listed resource still wins over a template match.
+
 ## [1.2.79] - 2026-12-11
 
 ### Security
