@@ -265,6 +265,57 @@ async def test_tools_list_strips_internal_fields_and_keeps_annotations(handler, 
     assert "_server_name" not in t
 
 
+@pytest.mark.asyncio
+async def test_tools_list_preserves_spec_fields_from_backend(handler, fake_proxy):
+    """Fields added in later MCP revisions (title, outputSchema, icons, _meta)
+    and any field this gateway does not know must survive proxying; only the
+    gateway's own underscore-prefixed bookkeeping is stripped."""
+    fake_proxy.list_tools.return_value = [
+        {
+            "name": "search",
+            "title": "Search the KB",
+            "description": "d",
+            "inputSchema": {"type": "object"},
+            "outputSchema": {"type": "object", "properties": {"n": {"type": "integer"}}},
+            "icons": [{"src": "https://example.com/i.png"}],
+            "execution": {"taskSupport": "optional"},
+            "_meta": {"vendor/key": 1},
+            "_server_id": 7,
+            "_server_name": "rag",
+        },
+    ]
+
+    response = await handler.handle_request(
+        _make_request(body={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    )
+    t = _body(response)["result"]["tools"][0]
+
+    assert t["title"] == "Search the KB"
+    assert t["outputSchema"]["properties"] == {"n": {"type": "integer"}}
+    assert t["icons"] == [{"src": "https://example.com/i.png"}]
+    assert t["execution"] == {"taskSupport": "optional"}
+    assert t["_meta"] == {"vendor/key": 1}
+    assert "_server_id" not in t
+    assert "_server_name" not in t
+
+
+@pytest.mark.asyncio
+async def test_tools_list_legacy_shape_unchanged_for_minimal_tool(handler, fake_proxy):
+    """A tool with only the old fields must serialise exactly as before:
+    no new keys appear, empty annotations stay omitted."""
+    fake_proxy.list_tools.return_value = [
+        {"name": "a", "description": "d", "inputSchema": {}, "annotations": {}, "_server_id": 1}
+    ]
+
+    response = await handler.handle_request(
+        _make_request(body={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    )
+
+    assert _body(response)["result"]["tools"] == [
+        {"name": "a", "description": "d", "inputSchema": {}}
+    ]
+
+
 # ---------------------------------------------------------------------------
 # tools/call
 # ---------------------------------------------------------------------------
@@ -484,6 +535,43 @@ async def test_resource_templates_list_strips_underscore_fields(handler, fake_pr
     assert "_internal" not in template
 
 
+@pytest.mark.asyncio
+async def test_resources_and_templates_and_prompts_keep_meta_and_title(handler, fake_proxy):
+    """`_meta` is a spec field, not gateway bookkeeping: it must pass through
+    while `_server_*` is stripped."""
+    fake_proxy.list_resources.return_value = [
+        {"uri": "file:///a", "name": "a", "title": "A", "_meta": {"k": 1}, "_server_id": 1}
+    ]
+    fake_proxy.list_resource_templates.return_value = [
+        {"uriTemplate": "file:///{n}", "name": "t", "_meta": {"k": 2}, "_server_id": 1}
+    ]
+    fake_proxy.list_prompts.return_value = [
+        {"name": "p", "title": "P", "_meta": {"k": 3}, "_server_id": 1}
+    ]
+
+    res = _body(
+        await handler.handle_request(
+            _make_request(body={"jsonrpc": "2.0", "id": 1, "method": "resources/list"})
+        )
+    )["result"]["resources"][0]
+    tpl = _body(
+        await handler.handle_request(
+            _make_request(body={"jsonrpc": "2.0", "id": 1, "method": "resources/templates/list"})
+        )
+    )["result"]["resourceTemplates"][0]
+    prm = _body(
+        await handler.handle_request(
+            _make_request(body={"jsonrpc": "2.0", "id": 1, "method": "prompts/list"})
+        )
+    )["result"]["prompts"][0]
+
+    assert res["_meta"] == {"k": 1} and res["title"] == "A"
+    assert tpl["_meta"] == {"k": 2}
+    assert prm["_meta"] == {"k": 3} and prm["title"] == "P"
+    for item in (res, tpl, prm):
+        assert "_server_id" not in item
+
+
 # ---------------------------------------------------------------------------
 # prompts/*
 # ---------------------------------------------------------------------------
@@ -595,6 +683,31 @@ async def test_completion_happy_path(handler, fake_proxy):
     )
     body = _body(response)
     assert body["result"]["completion"]["values"] == ["alpha", "beta"]
+
+
+@pytest.mark.asyncio
+async def test_completion_forwards_context_to_proxy(handler, fake_proxy):
+    """`context.arguments` (previously resolved arguments) is part of the
+    completion request and must reach the backend."""
+    fake_proxy.complete.return_value = ({"result": {"completion": {"values": []}}}, {"id": 7})
+    context = {"arguments": {"language": "python"}}
+
+    await handler.handle_request(
+        _make_request(
+            body={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "completion/complete",
+                "params": {
+                    "ref": {"type": "ref/prompt", "name": "x"},
+                    "argument": {"name": "framework", "value": "fl"},
+                    "context": context,
+                },
+            }
+        )
+    )
+
+    assert fake_proxy.complete.call_args.kwargs.get("context") == context
 
 
 # ---------------------------------------------------------------------------

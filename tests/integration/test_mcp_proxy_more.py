@@ -694,6 +694,31 @@ async def test_complete_routes_via_prompt_ref(db_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_complete_sends_context_to_backend_only_when_given(db_path, monkeypatch):
+    proxy = McpProxy(db_path)
+    server = {"id": 1, "name": "A"}
+    seen = []
+
+    async def fake_route_prompt(name, user_id=None, server_name=None):
+        return server
+
+    async def fake_jsonrpc(s, method, params=None, **_):
+        seen.append(params)
+        return {"result": {"completion": {"values": []}}}
+
+    monkeypatch.setattr(proxy, "_route_prompt_to_server", fake_route_prompt)
+    monkeypatch.setattr(proxy, "_proxy_jsonrpc", fake_jsonrpc)
+
+    ref = {"type": "ref/prompt", "name": "explain"}
+    arg = {"name": "topic", "value": "x"}
+    await proxy.complete(ref=ref, argument=arg, context={"arguments": {"a": "b"}})
+    await proxy.complete(ref=ref, argument=arg)
+
+    assert seen[0]["context"] == {"arguments": {"a": "b"}}
+    assert "context" not in seen[1]
+
+
+@pytest.mark.asyncio
 async def test_complete_routes_via_resource_ref(db_path, monkeypatch):
     proxy = McpProxy(db_path)
     server = {"id": 1, "name": "A"}

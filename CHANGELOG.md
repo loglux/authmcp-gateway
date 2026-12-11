@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.76] - 2026-12-11
+
+### Fixed
+- `tools/list` built each tool from a fixed whitelist (name, description,
+  inputSchema, annotations), so everything else a backend sent was dropped
+  on the way to the client: `title`, `outputSchema` (clients could not
+  validate `structuredContent`), `icons`, `_meta`, and any field added by
+  later MCP revisions. Tools now pass through every backend field except
+  the gateway's own `_server_*` bookkeeping. Empty `annotations` are still
+  omitted, so a tool that only used the old fields serialises exactly as
+  before.
+- `resources/list`, `resources/templates/list` and `prompts/list` stripped
+  every underscore-prefixed key, which removed the spec-defined `_meta`
+  together with the gateway's `_server_*` keys. `_meta` is now kept.
+- `completion/complete` dropped `context.arguments` (the already-resolved
+  arguments the spec sends so a backend can complete dependent fields).
+  It is now forwarded to the backend when the client sends it.
+
+### Not changed
+- `tools/call` still sends the backend only `name` and `arguments`. The
+  client's `_meta.progressToken` is deliberately not forwarded: the gateway
+  does not relay backend progress notifications, so forwarding the token
+  would only make backends emit progress nobody receives.
+
 ## [1.2.75] - 2026-12-11
 
 ### Added

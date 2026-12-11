@@ -1046,6 +1046,7 @@ class McpProxy:
         argument: Dict[str, Any],
         user_id: Optional[int] = None,
         server_name: Optional[str] = None,
+        context: Optional[Dict[str, Any]] = None,
     ) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
         """Route completion/complete to the appropriate server.
 
@@ -1070,9 +1071,10 @@ class McpProxy:
         if not server:
             raise ResourceNotFoundError("No server available for completion")
 
-        data = await self._proxy_jsonrpc(
-            server, "completion/complete", {"ref": ref, "argument": argument}
-        )
+        params: Dict[str, Any] = {"ref": ref, "argument": argument}
+        if context:
+            params["context"] = context
+        data = await self._proxy_jsonrpc(server, "completion/complete", params)
         return data, server
 
     # ========================================================================

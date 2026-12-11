@@ -207,8 +207,12 @@ class McpHandler:
                     "description": tool.get("description"),
                     "inputSchema": tool.get("inputSchema", {}),
                 }
-                if tool.get("annotations"):
-                    formatted_tool["annotations"] = tool["annotations"]
+                for key, value in self._public_fields(tool).items():
+                    if key in formatted_tool:
+                        continue
+                    if key == "annotations" and not value:
+                        continue
+                    formatted_tool[key] = value
                 formatted_tools.append(formatted_tool)
 
             logger.info(f"Returning {len(formatted_tools)} tools")
@@ -351,7 +355,7 @@ class McpHandler:
             # Strip internal metadata before returning
             formatted = []
             for r in resources:
-                item = {k: v for k, v in r.items() if not k.startswith("_")}
+                item = self._public_fields(r)
                 formatted.append(item)
 
             logger.info(f"Returning {len(formatted)} resources")
@@ -459,7 +463,7 @@ class McpHandler:
 
             formatted = []
             for t in templates:
-                item = {k: v for k, v in t.items() if not k.startswith("_")}
+                item = self._public_fields(t)
                 formatted.append(item)
 
             self._log_mcp(
@@ -500,7 +504,7 @@ class McpHandler:
 
             formatted = []
             for p in prompts:
-                item = {k: v for k, v in p.items() if not k.startswith("_")}
+                item = self._public_fields(p)
                 formatted.append(item)
 
             logger.info(f"Returning {len(formatted)} prompts")
@@ -615,8 +619,13 @@ class McpHandler:
         start_time = time.time()
 
         try:
+            context = params.get("context")
             data, server = await self.proxy.complete(
-                ref=ref, argument=argument, user_id=user_id, server_name=server_name
+                ref=ref,
+                argument=argument,
+                user_id=user_id,
+                server_name=server_name,
+                context=context if isinstance(context, dict) else None,
             )
             server_id = server.get("id") if server else None
 
@@ -645,6 +654,15 @@ class McpHandler:
     # ========================================================================
     # HELPERS
     # ========================================================================
+
+    @staticmethod
+    def _public_fields(item: Dict[str, Any]) -> Dict[str, Any]:
+        """Drop the gateway's own ``_server_*`` bookkeeping, keep spec fields.
+
+        ``_meta`` is a protocol field owned by the backend and must pass
+        through; any other underscore-prefixed key is internal.
+        """
+        return {k: v for k, v in item.items() if not k.startswith("_") or k == "_meta"}
 
     @staticmethod
     def _elapsed(start_time: float) -> int:
