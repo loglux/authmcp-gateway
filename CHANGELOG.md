@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.77] - 2026-12-11
+
+### Security
+- Redirect URIs are now validated per the MCP authorization spec / OAuth 2.1:
+  `https` anywhere, `http` only for `localhost`, `127.0.0.1` and `::1`.
+  Private-use schemes for native apps (`cursor://...`, RFC 8252 section 7.1)
+  stay allowed; `javascript:`, `data:`, `file:` and similar are rejected, as
+  are fragments. Enforced when a client registers through DCR and when a
+  CIMD client's redirect URI is used at `/authorize`. Clients already
+  registered keep working: a non-compliant redirect URI on a stored client
+  only logs a warning, so existing installs are not broken by an upgrade.
+- The authorization response now includes `iss` (RFC 9207), equal to the
+  `issuer` in the server metadata, so a client can detect an
+  authorization-server mix-up. Both discovery documents advertise
+  `authorization_response_iss_parameter_supported`.
+- Both discovery documents now advertise `client_id_metadata_document_supported`.
+  CIMD has been implemented since 1.2.34 but clients that read the metadata
+  could not tell.
+
 ## [1.2.76] - 2026-12-11
 
 ### Fixed

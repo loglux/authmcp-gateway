@@ -240,6 +240,8 @@ def create_app(config=None):
             "grant_types_supported": ["authorization_code", "password", "refresh_token"],
             "token_endpoint_auth_methods_supported": ["none"],
             "code_challenge_methods_supported": ["S256"],
+            "authorization_response_iss_parameter_supported": True,
+            "client_id_metadata_document_supported": True,
         }
         if config.auth.allow_dcr:
             response["token_endpoint_auth_methods_supported"] = [
@@ -268,6 +270,8 @@ def create_app(config=None):
             "token_endpoint_auth_methods_supported": ["none"],
             "code_challenge_methods_supported": ["S256"],
             "id_token_signing_alg_values_supported": [config.jwt.algorithm],
+            "authorization_response_iss_parameter_supported": True,
+            "client_id_metadata_document_supported": True,
         }
         if config.auth.allow_dcr:
             response["token_endpoint_auth_methods_supported"] = [

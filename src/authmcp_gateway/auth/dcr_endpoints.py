@@ -3,7 +3,6 @@
 import hmac
 import logging
 from typing import Any, Dict, Optional, Tuple
-from urllib.parse import urlparse
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -17,6 +16,7 @@ from .client_store import (
     update_oauth_client,
 )
 from .models import ClientRegistrationRequest, ClientRegistrationResponse, ErrorResponse
+from .redirect_uri import redirect_uri_problem
 from .user_store import log_auth_event
 
 logger = logging.getLogger(__name__)
@@ -49,13 +49,9 @@ def _validate_redirect_uris(redirect_uris) -> Optional[str]:
     for uri in redirect_uris:
         if not isinstance(uri, str) or not uri.strip():
             return "redirect_uris must contain valid URIs"
-        parsed = urlparse(uri)
-        if not parsed.scheme:
-            return f"redirect_uri missing scheme: {uri}"
-        if parsed.fragment:
-            return f"redirect_uri must not contain fragment: {uri}"
-        if parsed.scheme in {"http", "https"} and not parsed.netloc:
-            return f"redirect_uri must include host: {uri}"
+        problem = redirect_uri_problem(uri)
+        if problem:
+            return problem
     return None
 
 

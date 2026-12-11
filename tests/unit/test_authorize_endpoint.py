@@ -213,3 +213,73 @@ def test_authorize_url_client_id_failed_cimd_fetch_rejected(db_path, monkeypatch
         params["redirect_uri"] = "https://example.com/oauth/cb"
         response = client.get("/authorize", params=params)
         assert response.status_code == 400
+
+
+# --- Redirect URI policy and RFC 9207 iss ---
+
+
+def _cimd_stub(monkeypatch, redirect_uri):
+    from authmcp_gateway.auth import authorize_endpoint as ae
+
+    monkeypatch.setattr(
+        ae,
+        "fetch_client_metadata",
+        lambda url: {"client_id": url, "client_name": "T", "redirect_uris": [redirect_uri]},
+    )
+
+
+def test_authorize_cimd_rejects_insecure_http_redirect_uri(db_path, monkeypatch):
+    """A metadata document may not register http:// on a non-loopback host."""
+    _cimd_stub(monkeypatch, "http://evil.example.com/cb")
+    with _create_test_client(db_path) as client:
+        params = _params_with_pkce()
+        params["client_id"] = "https://example.com/oauth/client.json"
+        params["redirect_uri"] = "http://evil.example.com/cb"
+        response = client.get("/authorize", params=params)
+        assert response.status_code == 400
+        assert "redirect_uri" in response.text
+
+
+def test_authorize_cimd_accepts_loopback_http_redirect_uri(db_path, monkeypatch):
+    _cimd_stub(monkeypatch, "http://localhost:5173/cb")
+    with _create_test_client(db_path) as client:
+        params = _params_with_pkce()
+        params["client_id"] = "https://example.com/oauth/client.json"
+        params["redirect_uri"] = "http://localhost:5173/cb"
+        response = client.get("/authorize", params=params)
+        assert response.status_code in (200, 302)
+
+
+def test_authorize_success_redirect_carries_iss_matching_metadata_issuer(db_path, monkeypatch):
+    """RFC 9207: the authorization response names its issuer so a client can
+    detect a mix-up between authorization servers."""
+    from urllib.parse import parse_qs, urlparse
+
+    from authmcp_gateway.auth.password import hash_password
+    from authmcp_gateway.auth.user_store import create_user
+
+    _cimd_stub(monkeypatch, "https://example.com/oauth/cb")
+    with _create_test_client(db_path) as client:
+        create_user(
+            db_path=db_path,
+            username="erin",
+            email="erin@example.com",
+            password_hash=hash_password("Password123!"),
+            is_superuser=False,
+        )
+        params = _params_with_pkce()
+        params["client_id"] = "https://example.com/oauth/client.json"
+        params["redirect_uri"] = "https://example.com/oauth/cb"
+        response = client.post(
+            "/authorize",
+            params=params,
+            data={"username": "erin", "password": "Password123!"},
+            follow_redirects=False,
+        )
+        assert response.status_code == 302
+        query = parse_qs(urlparse(response.headers["location"]).query)
+        assert query["iss"] == ["http://localhost:8000"]
+        assert query["state"] == ["xyz"]
+        assert "code" in query
+        issuer = client.get("/.well-known/oauth-authorization-server").json()["issuer"]
+        assert query["iss"] == [issuer]

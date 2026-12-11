@@ -303,3 +303,57 @@ def test_oauth_authorization_server_advertises_offline_access_scope(db_path):
         assert body["token_endpoint"] == "http://localhost:8000/oauth/token"
         assert body["response_types_supported"] == ["code"]
         assert "offline_access" in body["scopes_supported"]
+
+
+def test_authorization_server_metadata_advertises_iss_and_cimd_support(db_path):
+    with _create_test_client(db_path) as client:
+        for path in (
+            "/.well-known/oauth-authorization-server",
+            "/.well-known/openid-configuration",
+        ):
+            body = client.get(path).json()
+            assert body["authorization_response_iss_parameter_supported"] is True
+            assert body["client_id_metadata_document_supported"] is True
+
+
+def test_dcr_register_rejects_insecure_http_redirect_uri(db_path):
+    with _create_test_client(db_path, allow_dcr=True) as client:
+        response = client.post(
+            "/oauth/register",
+            json={
+                "redirect_uris": ["http://evil.example.com/callback"],
+                "token_endpoint_auth_method": "none",
+                "client_name": "Insecure",
+            },
+        )
+        assert response.status_code == 400
+        assert "redirect" in str(response.json()).lower()
+
+
+def test_dcr_register_rejects_javascript_redirect_uri(db_path):
+    with _create_test_client(db_path, allow_dcr=True) as client:
+        response = client.post(
+            "/oauth/register",
+            json={
+                "redirect_uris": ["javascript:alert(1)"],
+                "token_endpoint_auth_method": "none",
+                "client_name": "Bad",
+            },
+        )
+        assert response.status_code == 400
+
+
+def test_dcr_register_accepts_https_and_native_app_scheme(db_path):
+    with _create_test_client(db_path, allow_dcr=True) as client:
+        response = client.post(
+            "/oauth/register",
+            json={
+                "redirect_uris": [
+                    "https://app.example.com/callback",
+                    "cursor://anysphere.cursor-retrieval/oauth/callback",
+                ],
+                "token_endpoint_auth_method": "none",
+                "client_name": "Native",
+            },
+        )
+        assert response.status_code == 201

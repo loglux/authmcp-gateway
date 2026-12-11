@@ -19,6 +19,7 @@ from .client_store import (
 )
 from .oauth_code_flow import generate_authorization_code
 from .password import verify_password_with_rehash
+from .redirect_uri import redirect_uri_problem
 from .user_store import get_user_by_username, try_upgrade_password_hash
 
 logger = logging.getLogger(__name__)
@@ -108,6 +109,12 @@ async def authorize_page(request: Request) -> Response:
                     "<h1>Error</h1><p>redirect_uri not registered for this client.</p>",
                     status_code=400,
                 )
+            legacy_problem = redirect_uri_problem(redirect_uri)
+            if legacy_problem:
+                logger.warning(
+                    f"DCR client {client_id} uses a redirect_uri that violates the current "
+                    f"policy (registered before it was enforced): {legacy_problem}"
+                )
             logger.info(f"DCR client accepted: {client_id}")
         else:
             parsed_client_id = urlparse(client_id)
@@ -130,6 +137,13 @@ async def authorize_page(request: Request) -> Response:
                     return HTMLResponse(
                         "<h1>Error</h1><p>redirect_uri is not registered in the "
                         "client metadata document.</p>",
+                        status_code=400,
+                    )
+                cimd_problem = redirect_uri_problem(redirect_uri)
+                if cimd_problem:
+                    logger.warning(f"CIMD redirect_uri rejected for {client_id}: {cimd_problem}")
+                    return HTMLResponse(
+                        f"<h1>Error</h1><p>{html.escape(cimd_problem)}</p>",
                         status_code=400,
                     )
                 logger.info(f"CIMD client accepted: {client_id}")
@@ -487,6 +501,8 @@ async def _process_login(
         params = {"code": code}
         if state:
             params["state"] = state
+        # RFC 9207: name the issuer so clients can detect authorization-server mix-up.
+        params["iss"] = config.mcp_public_url
 
         redirect_url = f"{redirect_uri}?{urlencode(params)}"
         return RedirectResponse(url=redirect_url, status_code=302)
