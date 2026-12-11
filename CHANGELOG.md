@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.78] - 2026-12-11
+
+### Added
+- Pre-built Docker images for `linux/amd64` and `linux/arm64`, published to
+  `ghcr.io/loglux/authmcp-gateway` by a GitHub Actions workflow on every
+  `v*` tag (`latest`, `1.2`, `1.2.78`, ...). No local build needed; see the
+  new "Pre-built Docker image" section in the README.
+
+### Fixed
+- `Dockerfile` hard-coded the x86-64 Tailwind CLI binary, so the image could
+  not be built for arm64. The binary now follows the build platform, and the
+  download fails the build on a bad response instead of saving an error page
+  as the executable.
+- `make typecheck` reported 5 mypy errors (newer mypy/PyJWT typings) in
+  `auth/jwt_handler.py` and `auth/cimd.py`. `jwt_handler` now raises a clear
+  `ValueError` if the configured algorithm's key is missing instead of
+  passing `None` to PyJWT. No behaviour change for valid configurations.
+
 ## [1.2.77] - 2026-12-11
 
 ### Security

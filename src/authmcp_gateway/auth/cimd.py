@@ -128,7 +128,7 @@ def _parse_cache_ttl(headers) -> Optional[float]:
     if expires:
         try:
             dt = parsedate_to_datetime(expires)
-            return max(0.0, dt.timestamp() - time.time())
+            return float(max(0.0, dt.timestamp() - time.time()))
         except Exception:  # noqa: BLE001
             pass
     return None

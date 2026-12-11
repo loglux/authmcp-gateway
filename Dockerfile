@@ -7,9 +7,15 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Download Tailwind CSS standalone CLI (no Node.js needed)
-RUN curl -sL https://github.com/tailwindlabs/tailwindcss/releases/download/v3.4.17/tailwindcss-linux-x64 \
-    -o /usr/local/bin/tailwindcss && chmod +x /usr/local/bin/tailwindcss
+# Download Tailwind CSS standalone CLI (no Node.js needed), matching the build platform.
+# TARGETARCH is set by buildx (amd64 / arm64); plain `docker build` defaults to amd64.
+ARG TARGETARCH
+RUN case "${TARGETARCH:-amd64}" in \
+        arm64) TAILWIND_ARCH=linux-arm64 ;; \
+        *) TAILWIND_ARCH=linux-x64 ;; \
+    esac \
+    && curl -fsSL "https://github.com/tailwindlabs/tailwindcss/releases/download/v3.4.17/tailwindcss-${TAILWIND_ARCH}" \
+        -o /usr/local/bin/tailwindcss && chmod +x /usr/local/bin/tailwindcss
 
 # Copy requirements first for better caching
 COPY requirements.txt ./

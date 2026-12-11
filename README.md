@@ -177,6 +177,21 @@ authmcp-gateway --help                   # Show all options
    - Complete setup wizard to create admin user
    - Add your MCP servers
 
+### Option 3: Pre-built Docker image
+
+Images for `linux/amd64` and `linux/arm64` are published to `ghcr.io/loglux/authmcp-gateway` for every [release](https://github.com/loglux/authmcp-gateway/releases) (`latest`, `1.2`, `1.2.77`, ...). Nothing to build:
+
+```bash
+docker run -d --name authmcp-gateway -p 9105:8000 \
+  -e JWT_SECRET_KEY="$(openssl rand -base64 32)" \
+  -e MCP_PUBLIC_URL=http://localhost:9105 \
+  -v "$PWD/data:/app/data" \
+  --restart unless-stopped \
+  ghcr.io/loglux/authmcp-gateway:latest
+```
+
+Keep `JWT_SECRET_KEY` stable across container re-creations (store it in a `.env` file and pass `--env-file .env`): a new key invalidates every issued token. Settings and the database live in the mounted `data/` directory.
+
 ## ⚙️ Configuration
 
 ### Environment Variables

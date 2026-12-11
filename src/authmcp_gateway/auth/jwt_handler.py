@@ -179,8 +179,12 @@ def _encode_token(payload: Dict[str, Any], config: JWTConfig) -> str:
         str: Encoded JWT token
     """
     if config.algorithm == "HS256":
+        if not config.secret_key:
+            raise ValueError("HS256 requires a secret key")
         return jwt.encode(payload, config.secret_key, algorithm="HS256")
     elif config.algorithm == "RS256":
+        if not config.private_key:
+            raise ValueError("RS256 requires a private key")
         return jwt.encode(payload, config.private_key, algorithm="RS256")
     else:
         raise ValueError(f"Unsupported JWT algorithm: {config.algorithm}")
@@ -201,10 +205,14 @@ def _decode_token(token: str, config: JWTConfig) -> Dict[str, Any]:
         jwt.InvalidTokenError: If token is invalid
     """
     if config.algorithm == "HS256":
+        if not config.secret_key:
+            raise ValueError("HS256 requires a secret key")
         return jwt.decode(
             token, config.secret_key, algorithms=["HS256"], options={"verify_exp": True}
         )
     elif config.algorithm == "RS256":
+        if not config.public_key:
+            raise ValueError("RS256 requires a public key")
         return jwt.decode(
             token, config.public_key, algorithms=["RS256"], options={"verify_exp": True}
         )
