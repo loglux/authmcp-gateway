@@ -2,16 +2,20 @@
 # Run the official MCP conformance suite (modelcontextprotocol/conformance).
 #
 #   scripts/conformance.sh               test this checkout: reference server
-#                                        behind a temporary gateway
+#                                        behind a temporary gateway, once per
+#                                        spec revision, against the baselines
+#                                        in tests/conformance/
 #   scripts/conformance.sh --url URL     test any running MCP server
 #                                        (it must accept requests without auth)
 #
-# Extra arguments after those go to `conformance server` (e.g. --scenario ping).
+# Extra arguments go to `conformance server` (e.g. --requirements 2025-11-25).
 # Needs Docker. Publishes no ports and removes its containers on exit.
-# Set GATEWAY_IMAGE to skip building the gateway image from this checkout.
+#   GATEWAY_IMAGE           skip building the gateway image from this checkout
+#   CONFORMANCE_REVISIONS   default "2025-11-25 2026-07-28"
+#   CONFORMANCE_VERSION     try another suite version than the locked one
 set -euo pipefail
 
-TOOL_VERSION=0.1.16
+REVISIONS=${CONFORMANCE_REVISIONS:-2025-11-25 2026-07-28}
 REPO_URL=https://github.com/modelcontextprotocol/conformance.git
 REPO_REF=96a6f9478b7f2e125cf0360a213383cf57533893 # reference server
 NODE_IMAGE=node:22-alpine
@@ -20,20 +24,27 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$ROOT/.conformance
 BACKEND=conformance-backend-$$
 GATEWAY=conformance-gateway-$$
-BASELINE=tests/conformance/expected-failures.yml
 AS_ME=(--user "$(id -u):$(id -g)" -e HOME=/tmp)
 
-mkdir -p "$WORK/tool"
-if [ ! -d "$WORK/tool/node_modules/@modelcontextprotocol/conformance" ]; then
-  docker run --rm "${AS_ME[@]}" -v "$WORK/tool:/work" -w /work "$NODE_IMAGE" \
-    npm install --silent --ignore-scripts --no-audit --no-fund \
-    "@modelcontextprotocol/conformance@$TOOL_VERSION"
+# The locked version from tests/conformance, unless another one is asked for.
+TOOL=$WORK/tool${CONFORMANCE_VERSION:+-$CONFORMANCE_VERSION}
+mkdir -p "$TOOL"
+npm_in_tool() {
+  docker run --rm "${AS_ME[@]}" -v "$TOOL:/work" -w /work "$NODE_IMAGE" \
+    npm "$@" --silent --ignore-scripts --no-audit --no-fund
+}
+if [ -n "${CONFORMANCE_VERSION:-}" ]; then
+  npm_in_tool install "@modelcontextprotocol/conformance@$CONFORMANCE_VERSION"
+elif ! cmp -s "$ROOT/tests/conformance/package-lock.json" "$TOOL/package-lock.json" ||
+  [ ! -d "$TOOL/node_modules/@modelcontextprotocol/conformance" ]; then
+  cp "$ROOT/tests/conformance/package.json" "$ROOT/tests/conformance/package-lock.json" "$TOOL/"
+  npm_in_tool ci
 fi
 
 suite() { # suite <network> <url> [args...]
   local network=$1 url=$2
   shift 2
-  docker run --rm "${AS_ME[@]}" --network "$network" -v "$WORK/tool:/work" \
+  docker run --rm "${AS_ME[@]}" --network "$network" -v "$TOOL:/work" \
     -v "$ROOT:/project:ro" -w /work "$NODE_IMAGE" \
     npx --no-install conformance server --url "$url" "$@"
 }
@@ -97,5 +108,14 @@ docker exec "$GATEWAY" python -c "
 from authmcp_gateway.mcp import store
 store.create_mcp_server('/app/data/auth.db', 'reference', 'http://localhost:3000/mcp')"
 
-suite "container:$BACKEND" http://localhost:8000/mcp \
-  --expected-failures "/project/$BASELINE" "$@"
+status=0
+rm -rf "$TOOL/results"
+for revision in $REVISIONS; do
+  echo "=== MCP $revision ==="
+  suite "container:$BACKEND" http://localhost:8000/mcp \
+    --requirements "$revision" \
+    --expected-failures "/project/tests/conformance/expected-$revision.yml" \
+    -o "/work/results/$revision" "$@" || status=1
+done
+echo "Per-check results: $TOOL/results"
+exit $status

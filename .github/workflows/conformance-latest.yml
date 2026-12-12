@@ -1,0 +1,32 @@
+name: Conformance (latest)
+
+# The suite moves on while CI stays on the locked version. This weekly run says
+# when a newer one is out and whether the gateway still passes it. It changes
+# nothing, and it fails for as long as the lock is behind, so somebody is told.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  latest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Look for a newer suite
+        id: suite
+        run: echo "version=$(node tests/conformance/newer.js)" >> "$GITHUB_OUTPUT"
+      - name: Run it
+        if: steps.suite.outputs.version != ''
+        env:
+          CONFORMANCE_VERSION: ${{ steps.suite.outputs.version }}
+        run: |
+          result=passes
+          ./scripts/conformance.sh || result="FAILS (see the log)"
+          message="Conformance suite $CONFORMANCE_VERSION is out; the gateway $result. See tests/conformance/README.md."
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::$message"
+          exit 1

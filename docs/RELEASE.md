@@ -16,7 +16,8 @@ This project uses a repeatable release flow to keep PyPI, git tags, containers, 
     the system `pytest` may carry an older SDK and fail at collection.
   - `make conformance` — the official MCP conformance suite against a temporary
     gateway (needs Docker). Run it when a change touches the MCP endpoint or
-    the proxy. Known failures: `tests/conformance/expected-failures.yml`.
+    the proxy. Known failures and how to update the suite:
+    `tests/conformance/README.md`.
 
 ## 2. Bump Version
 

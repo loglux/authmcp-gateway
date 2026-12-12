@@ -1,0 +1,18 @@
+name: Conformance
+
+# The official MCP conformance suite (see tests/conformance/README.md).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: MCP conformance
+        run: ./scripts/conformance.sh

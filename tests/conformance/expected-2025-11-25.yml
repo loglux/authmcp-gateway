@@ -1,0 +1,19 @@
+# Checks that fail for MCP 2025-11-25 and why (`make conformance`). The run fails on
+# anything not listed here, and on a listed check that passes.
+server:
+  # The gateway returns only the backend's final answer: it does not relay
+  # what the backend sends on the response stream while a call is running
+  # (log and progress notifications, sampling and elicitation requests).
+  - elicitation-sep1034-defaults:scenario-timeout
+  - elicitation-sep1330-enums:scenario-timeout
+  - tools-call-elicitation:scenario-timeout
+  - tools-call-sampling:scenario-timeout
+  - tools-call-with-logging:tools-call-with-logging
+  - tools-call-with-progress:tools-call-with-progress
+  # resources/subscribe and unsubscribe are not implemented.
+  - resources-subscribe:resources-subscribe
+  - resources-unsubscribe:resources-unsubscribe
+  # Warnings: the gateway issues no Mcp-Session-Id to clients (optional in the
+  # spec) and these checks need one.
+  - server-sse-multiple-streams:server-sse-multiple-streams-session
+  - server-sse-polling:server-sse-polling-session
