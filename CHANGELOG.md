@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.85] - 2026-12-12
+
+### Fixed
+- `initialize` with a protocol version the gateway does not serve (for
+  example 2024-11-05 or 2026-07-28) is now answered with the newest revision
+  it does serve, 2025-11-25, as the spec asks, instead of the oldest
+  (2025-03-26). A client offering a served version still gets exactly that
+  version back.
+- The 400 for an unknown `MCP-Protocol-Version` header now lists
+  `data.supported` as the revisions the gateway actually answers with
+  (2025-03-26, 2025-06-18, 2025-11-25). It previously also listed 2024-11-05.
+
 ## [1.2.84] - 2026-12-12
 
 ### Changed

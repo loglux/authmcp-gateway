@@ -13,10 +13,14 @@ only requires editing one place.
 MCP_PROTOCOL_VERSION = "2025-03-26"
 
 #: Revisions the gateway answers `initialize` with, newest last. A client
-#: that offers one of these gets it back; any other offer gets
-#: MCP_PROTOCOL_VERSION, which is what every client was answered with before
-#: negotiation existed.
+#: that offers one of these gets it back; any other offer gets the newest one
+#: (the spec: answer with the latest revision the server supports, and let the
+#: client decide whether it can use it). This list is also what a rejected
+#: MCP-Protocol-Version header advertises as retryable.
 SERVED_PROTOCOL_VERSIONS = ("2025-03-26", "2025-06-18", "2025-11-25")
+
+#: The revision answered to an offer the gateway does not serve.
+LATEST_SERVED_PROTOCOL_VERSION = SERVED_PROTOCOL_VERSIONS[-1]
 
 #: Revisions that use the `initialize` handshake. This is the set the gateway
 #: serves today; they differ in features it only passes through.

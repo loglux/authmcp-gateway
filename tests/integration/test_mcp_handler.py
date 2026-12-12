@@ -92,7 +92,7 @@ async def test_dispatch_initialize(handler, fake_proxy):
     )
     body = _body(response)
     assert body["id"] == 1
-    assert body["result"]["protocolVersion"] == "2025-03-26"
+    assert body["result"]["protocolVersion"] == "2025-11-25"
     assert body["result"]["capabilities"] == {"tools": {}, "prompts": {}}
     assert body["result"]["serverInfo"]["name"] == "authmcp-gateway"
 
@@ -191,6 +191,22 @@ async def test_unknown_protocol_version_header_is_rejected_with_400(handler, ver
     body = _body(response)
     assert body["error"]["code"] == -32600
     assert "2025-03-26" in body["error"]["data"]["supported"]
+
+
+@pytest.mark.asyncio
+async def test_rejected_header_lists_exactly_the_revisions_the_gateway_answers_with(handler):
+    """The list in the 400 is what a client can retry with, so it must be the
+    revisions `initialize` really answers with: not 2024-11-05 (answered with
+    a newer one) and not 2026-07-28 (not served yet)."""
+    response = await handler.handle_request(
+        _make_request(
+            body={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+            headers={"MCP-Protocol-Version": "1900-01-01"},
+        )
+    )
+
+    supported = _body(response)["error"]["data"]["supported"]
+    assert supported == ["2025-03-26", "2025-06-18", "2025-11-25"]
 
 
 @pytest.mark.asyncio
@@ -375,9 +391,10 @@ async def test_initialize_answers_with_the_clients_version_when_served(handler, 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("offered", ["2024-11-05", "2099-01-01", "banana", 7, None, ""])
-async def test_initialize_falls_back_to_2025_03_26_for_other_offers(handler, offered):
-    """An offer the gateway does not serve gets the version it has always
-    answered with, so a client that works today keeps working."""
+async def test_initialize_falls_back_to_newest_served_for_other_offers(handler, offered):
+    """An offer the gateway does not serve gets the newest revision it does
+    serve (the spec says the newest supported, and the client then decides
+    whether it can use it), not the oldest."""
     body = _body(
         await handler.handle_request(
             _make_request(
@@ -391,18 +408,18 @@ async def test_initialize_falls_back_to_2025_03_26_for_other_offers(handler, off
         )
     )
 
-    assert body["result"]["protocolVersion"] == "2025-03-26"
+    assert body["result"]["protocolVersion"] == "2025-11-25"
 
 
 @pytest.mark.asyncio
-async def test_initialize_without_params_answers_2025_03_26(handler):
+async def test_initialize_without_params_answers_newest_served(handler):
     body = _body(
         await handler.handle_request(
             _make_request(body={"jsonrpc": "2.0", "id": 1, "method": "initialize"})
         )
     )
 
-    assert body["result"]["protocolVersion"] == "2025-03-26"
+    assert body["result"]["protocolVersion"] == "2025-11-25"
 
 
 @pytest.mark.asyncio

@@ -18,8 +18,7 @@ from authmcp_gateway.utils import get_request_ip
 from ._exceptions import PROXY_DISCOVERY_DB_ERRORS
 from ._protocol import (
     KNOWN_PROTOCOL_VERSIONS,
-    LEGACY_PROTOCOL_VERSIONS,
-    MCP_PROTOCOL_VERSION,
+    LATEST_SERVED_PROTOCOL_VERSION,
     SERVED_PROTOCOL_VERSIONS,
 )
 from .proxy import McpProxy, PromptNotFoundError, ResourceNotFoundError, ToolNotFoundError
@@ -51,7 +50,7 @@ class McpHandler:
                     "error": {
                         "code": -32600,
                         "message": f"Unsupported MCP-Protocol-Version: {version[:40]!r}",
-                        "data": {"supported": list(LEGACY_PROTOCOL_VERSIONS)},
+                        "data": {"supported": list(SERVED_PROTOCOL_VERSIONS)},
                     },
                 },
                 status_code=400,
@@ -704,11 +703,11 @@ class McpHandler:
 
     @staticmethod
     def _negotiate_version(params: Dict[str, Any]) -> str:
-        """Answer with the client's version if served, else the long-standing default."""
+        """Answer with the client's version if served, else the newest served one."""
         offered = params.get("protocolVersion")
         if isinstance(offered, str) and offered in SERVED_PROTOCOL_VERSIONS:
             return offered
-        return MCP_PROTOCOL_VERSION
+        return LATEST_SERVED_PROTOCOL_VERSION
 
     @staticmethod
     def _public_fields(item: Dict[str, Any]) -> Dict[str, Any]:
