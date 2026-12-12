@@ -205,6 +205,14 @@ def create_app(config=None):
     logger.info("✓ AuthMCP Gateway initialized")
     logger.info(f"  - Auth required: {config.auth_required}")
     logger.info(f"  - JWT algorithm: {config.jwt.algorithm}")
+    if not config.allowed_origins:
+        logger.warning(
+            "ALLOWED_ORIGINS is not set: browser requests to /mcp are accepted only "
+            "from %s and localhost, others get 403. Non-browser clients are not "
+            "affected. To allow another web origin, set ALLOWED_ORIGINS (see README, "
+            "'Allowed Browser Origins').",
+            config.mcp_public_url,
+        )
 
     # ========================================================================
     # ENDPOINT CLOSURES (capture config, mcp_handler, mcp_proxy from scope)

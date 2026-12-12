@@ -207,6 +207,31 @@ ADMIN_USERNAME=admin           # Initial admin username
 ADMIN_PASSWORD=secure-password # Initial admin password
 ```
 
+### Allowed Browser Origins
+
+This applies to every installation (PyPI, Docker Compose, pre-built image, source).
+
+Browsers attach an `Origin` header to requests made by a web page. The gateway
+checks it so that a page you happen to visit cannot reach your MCP endpoint
+(DNS rebinding). Clients that send no `Origin` (claude.ai, CLI tools, SDKs) are
+not affected.
+
+| `ALLOWED_ORIGINS` | What is accepted |
+|---|---|
+| not set (default) | `/mcp` accepts only the origin of `MCP_PUBLIC_URL` and `localhost` / `127.0.0.1` / `[::1]` pages. Other paths are not checked. |
+| set | Exactly the listed origins, on **every** path, including the admin panel and login. |
+
+**Getting `403 Forbidden: Origin not allowed`?** The log line names the rejected
+origin. Either set `MCP_PUBLIC_URL` to the address you actually use, or list
+every address you use:
+
+```bash
+ALLOWED_ORIGINS=https://mcp.example.com,http://192.168.1.10:9105,http://localhost:9105
+```
+
+With Docker, put it in the `.env` file (or pass `-e ALLOWED_ORIGINS=...`) and
+re-create the container.
+
 ### Adding MCP Servers
 
 Via Admin Panel:

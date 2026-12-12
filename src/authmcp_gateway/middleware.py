@@ -4,6 +4,7 @@ import json
 import logging
 import sqlite3
 from typing import Any, Optional, Set
+from urllib.parse import urlsplit
 
 import jwt
 from starlette.requests import Request
@@ -45,6 +46,41 @@ def set_middleware_config(
     _allowed_origins = allowed_origins
     _auth_required = auth_required
     _streamable_path = streamable_path
+
+
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def _is_mcp_path(path: str) -> bool:
+    """True for the MCP transport endpoints (not their discovery documents)."""
+    if "/.well-known/" in path:
+        return False
+    return path == "/mcp" or path.startswith(("/mcp/", "/mcp-internal"))
+
+
+def _origin_allowed(origin: str, path: str, public_url: str) -> bool:
+    """Decide whether a request carrying this ``Origin`` header may proceed.
+
+    A configured ``ALLOWED_ORIGINS`` is exact and covers every path. Without
+    one, MCP endpoints still validate the origin, as Streamable HTTP requires
+    against DNS rebinding: the public URL's own origin and loopback pages are
+    accepted. Other paths are then not checked, so the admin panel stays
+    reachable by whatever address the operator uses.
+    """
+    if _allowed_origins:
+        return origin in _allowed_origins
+    if not _is_mcp_path(path):
+        return True
+    try:
+        parts = urlsplit(origin)
+        if parts.scheme not in ("http", "https"):
+            return False
+        if parts.hostname in _LOOPBACK_HOSTS:
+            return True
+        public = urlsplit(public_url)
+        return (parts.scheme, parts.netloc.lower()) == (public.scheme, public.netloc.lower())
+    except ValueError:
+        return False
 
 
 def _is_static_token(token: str) -> bool:
@@ -206,14 +242,22 @@ class McpAuthMiddleware:
         # Build a Request object for header access
         request = Request(scope, receive)
 
-        # CORS origin validation
-        if _allowed_origins and request.headers.get("origin"):
-            origin = request.headers.get("origin")
-            if origin not in _allowed_origins:
-                logger.warning("Origin not allowed: %s", origin)
-                resp = PlainTextResponse("Forbidden", status_code=403)
-                await resp(scope, receive, send)
-                return
+        # Origin validation (DNS rebinding protection). Requests without an
+        # Origin header (non-browser clients) are not affected.
+        origin = request.headers.get("origin")
+        if origin and not _origin_allowed(origin, scope.get("path", ""), self.mcp_public_url):
+            logger.warning(
+                "Origin not allowed: %r. To allow it, add it to ALLOWED_ORIGINS "
+                "or set MCP_PUBLIC_URL to the address you use.",
+                origin[:200],
+            )
+            resp = PlainTextResponse(
+                "Forbidden: Origin not allowed. The gateway operator can allow it "
+                "with ALLOWED_ORIGINS or MCP_PUBLIC_URL.",
+                status_code=403,
+            )
+            await resp(scope, receive, send)
+            return
 
         # Skip auth if not required
         if not _auth_required:

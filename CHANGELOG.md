@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.87] - 2026-12-12
+
+### Security
+- `Origin` is now validated on the MCP endpoints even when `ALLOWED_ORIGINS`
+  is not set, as Streamable HTTP requires (DNS rebinding protection). The
+  default accepts the origin of `MCP_PUBLIC_URL` and loopback pages; any other
+  origin gets 403. Requests without `Origin` (claude.ai, CLI tools, SDKs) are
+  not affected, and a configured `ALLOWED_ORIGINS` behaves exactly as before.
+- **Upgrade note:** if `ALLOWED_ORIGINS` is unset and a web page on some other
+  origin calls `/mcp`, add that origin to `ALLOWED_ORIGINS`.
+
+### Changed
+- A startup warning explains the default when `ALLOWED_ORIGINS` is unset, and
+  the 403 (response and log line) says how to allow an origin.
+- `.env.example` no longer sets a placeholder `ALLOWED_ORIGINS`; README has a
+  new "Allowed Browser Origins" section.
+
 ## [1.2.86] - 2026-12-12
 
 ### Added

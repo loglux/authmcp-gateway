@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from typing import Any, Dict, List
+from urllib.parse import urlsplit
 
 import jwt as pyjwt
 import pytest
@@ -223,6 +224,84 @@ async def test_disallowed_origin_returns_403(auth_middleware):
     messages = await _drive(
         middleware,
         _make_scope(headers={"origin": "https://attacker.example.com"}),
+    )
+    assert _status_of(messages) == 403
+    assert inner.called is False
+
+
+# Without ALLOWED_ORIGINS, MCP paths still validate Origin (DNS rebinding):
+# only the public URL's own origin and loopback pages get through. 401 below
+# means "the origin was accepted and authentication ran next".
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/mcp", "/mcp/whatsapp", "/mcp/messages", "/mcp-internal"])
+@pytest.mark.parametrize(
+    "origin",
+    ["https://attacker.example.com", "http://192.168.1.50:9105", "null", "garbage"],
+)
+async def test_unset_allowlist_rejects_foreign_origin_on_mcp_paths(auth_middleware, path, origin):
+    middleware, inner = auth_middleware
+    messages = await _drive(middleware, _make_scope(path=path, headers={"origin": origin}))
+    assert _status_of(messages) == 403
+    assert b"ALLOWED_ORIGINS" in _body_of(messages)  # tells the operator the fix
+    assert inner.called is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "PUBLIC",
+        "http://localhost:6274",
+        "http://127.0.0.1:9105",
+        "http://[::1]:8000",
+        "https://localhost",
+    ],
+)
+async def test_unset_allowlist_accepts_own_and_loopback_origins(auth_middleware, origin):
+    middleware, _ = auth_middleware
+    if origin == "PUBLIC":
+        parts = urlsplit(middleware.mcp_public_url)
+        origin = f"{parts.scheme}://{parts.netloc}"
+    messages = await _drive(middleware, _make_scope(headers={"origin": origin}))
+    assert _status_of(messages) == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path",
+    ["/admin/api/login", "/login", "/.well-known/oauth-authorization-server", "/oauth/token"],
+)
+async def test_unset_allowlist_leaves_non_mcp_paths_alone(auth_middleware, path):
+    """The default protects the MCP endpoint only, so nobody loses the admin
+    panel or the login form when opening it by a LAN address."""
+    middleware, _ = auth_middleware
+    messages = await _drive(
+        middleware, _make_scope(path=path, headers={"origin": "http://192.168.1.50:9105"})
+    )
+    assert _status_of(messages) != 403
+
+
+@pytest.mark.asyncio
+async def test_unset_allowlist_leaves_requests_without_origin_alone(auth_middleware):
+    middleware, _ = auth_middleware
+    messages = await _drive(middleware, _make_scope())
+    assert _status_of(messages) == 401
+
+
+@pytest.mark.asyncio
+async def test_unset_allowlist_protects_mcp_when_auth_is_disabled(auth_middleware):
+    middleware, inner = auth_middleware
+    mw.set_middleware_config(
+        static_bearer_tokens=set(),
+        trusted_ips=set(),
+        allowed_origins=set(),
+        auth_required=False,
+        streamable_path="/mcp",
+    )
+    messages = await _drive(
+        middleware, _make_scope(headers={"origin": "https://attacker.example.com"})
     )
     assert _status_of(messages) == 403
     assert inner.called is False
