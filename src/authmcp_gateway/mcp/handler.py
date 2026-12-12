@@ -16,7 +16,7 @@ from authmcp_gateway import __version__
 from authmcp_gateway.utils import get_request_ip
 
 from ._exceptions import PROXY_DISCOVERY_DB_ERRORS
-from ._protocol import MCP_PROTOCOL_VERSION
+from ._protocol import KNOWN_PROTOCOL_VERSIONS, LEGACY_PROTOCOL_VERSIONS, MCP_PROTOCOL_VERSION
 from .proxy import McpProxy, PromptNotFoundError, ResourceNotFoundError, ToolNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -33,9 +33,25 @@ class McpHandler:
         """Handle MCP JSON-RPC request.
 
         Returns a :class:`JSONResponse` for normal JSON-RPC results /
-        errors, or a 204 :class:`Response` (no body) for notifications
-        per the JSON-RPC 2.0 spec — hence the broader return type.
+        errors, or a 202 :class:`Response` (no body) for notifications and
+        client responses, as Streamable HTTP requires — hence the broader
+        return type.
         """
+        version = request.headers.get("mcp-protocol-version")
+        if version is not None and version not in KNOWN_PROTOCOL_VERSIONS:
+            return JSONResponse(
+                {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {
+                        "code": -32600,
+                        "message": f"Unsupported MCP-Protocol-Version: {version[:40]!r}",
+                        "data": {"supported": list(LEGACY_PROTOCOL_VERSIONS)},
+                    },
+                },
+                status_code=400,
+            )
+
         try:
             data = await request.json()
         except (json.JSONDecodeError, UnicodeDecodeError):
@@ -48,6 +64,11 @@ class McpHandler:
                 "(batch requests are not supported)",
             )
         jsonrpc_id: Any = data.get("id")
+
+        # A JSON-RPC response from the client (an answer to a server request,
+        # which this gateway never sends) is accepted and ignored.
+        if "method" not in data and ("result" in data or "error" in data):
+            return Response(status_code=202)
 
         try:
             method: Any = data.get("method")
@@ -74,8 +95,8 @@ class McpHandler:
             elif method in {"notifications/initialized", "initialized"}:
                 if jsonrpc_id is not None:
                     return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "result": {}})
-                # 204 must not include a response body
-                return Response(status_code=204)
+                # 202 with no body (spec: accepted, nothing to return)
+                return Response(status_code=202)
 
             elif method == "tools/list":
                 return await self._handle_tools_list(jsonrpc_id, user_id, server_name, request)
@@ -122,10 +143,9 @@ class McpHandler:
                 # Gracefully ignore any other notifications
                 if jsonrpc_id is not None:
                     return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "result": {}})
-                # 204 must not include a response body (RFC 7230 §3.3.2);
-                # JSONResponse({}) emits "{}" with Content-Length: 2 which
-                # makes uvicorn/h11 raise LocalProtocolError on send.
-                return Response(status_code=204)
+                # 202 with no body: JSONResponse({}) would emit "{}" with
+                # Content-Length: 2, which uvicorn/h11 rejects for an empty reply.
+                return Response(status_code=202)
 
             else:
                 # Codex-style direct JSON-RPC: tool name as method, params as arguments

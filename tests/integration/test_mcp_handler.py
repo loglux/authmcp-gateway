@@ -57,9 +57,10 @@ def handler(mcp_db, fake_proxy):
     return McpHandler(db_path=mcp_db, proxy=fake_proxy)
 
 
-def _make_request(*, body: dict, path: str = "/mcp") -> Request:
+def _make_request(*, body: dict, path: str = "/mcp", headers: dict | None = None) -> Request:
     """Build a Starlette Request with a stubbed json() method."""
     raw_headers = [(b"content-type", b"application/json")]
+    raw_headers += [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()]
     scope = {
         "type": "http",
         "method": "POST",
@@ -138,25 +139,95 @@ async def test_dispatch_notifications_initialized_with_id_returns_200_empty(hand
 
 
 @pytest.mark.asyncio
-async def test_dispatch_notifications_initialized_without_id_returns_204(handler):
+async def test_dispatch_notifications_initialized_without_id_returns_202(handler):
+    """Streamable HTTP: an accepted notification gets 202 Accepted, no body (MUST)."""
     response = await handler.handle_request(
         _make_request(body={"jsonrpc": "2.0", "method": "notifications/initialized"})
     )
-    assert response.status_code == 204
+    assert response.status_code == 202
     assert response.body == b""
 
 
 @pytest.mark.asyncio
-async def test_dispatch_other_notification_without_id_returns_204_no_body(handler):
+async def test_dispatch_other_notification_without_id_returns_202_no_body(handler):
     """Any non-`initialized` notification (no id) takes the catch-all branch.
-    HTTP 204 must not carry a body — uvicorn/h11 raises LocalProtocolError if
+    The response must carry no body — uvicorn/h11 raises LocalProtocolError if
     we declare Content-Length and then send bytes. Regression for a real
     incident triggered by a client sending `notifications/cancelled`."""
     response = await handler.handle_request(
         _make_request(body={"jsonrpc": "2.0", "method": "notifications/cancelled"})
     )
-    assert response.status_code == 204
+    assert response.status_code == 202
     assert response.body == b""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "message",
+    [
+        {"jsonrpc": "2.0", "id": 7, "result": {}},
+        {"jsonrpc": "2.0", "id": "a", "error": {"code": -32000, "message": "x"}},
+    ],
+)
+async def test_dispatch_client_response_is_accepted_with_202(handler, message):
+    """A JSON-RPC response from the client (to a server request) is accepted
+    with 202; it used to be answered with 'Method not found: None'."""
+    response = await handler.handle_request(_make_request(body=message))
+    assert response.status_code == 202
+    assert response.body == b""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("version", ["1900-01-01", "banana", "2025-3-26", ""])
+async def test_unknown_protocol_version_header_is_rejected_with_400(handler, version):
+    """2025-06-18 and later: an invalid or unsupported MCP-Protocol-Version is a 400."""
+    response = await handler.handle_request(
+        _make_request(
+            body={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+            headers={"MCP-Protocol-Version": version},
+        )
+    )
+    assert response.status_code == 400
+    body = _body(response)
+    assert body["error"]["code"] == -32600
+    assert "2025-03-26" in body["error"]["data"]["supported"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("version", ["2025-03-26", "2025-06-18", "2025-11-25", "2024-11-05"])
+async def test_known_protocol_version_header_is_served_normally(handler, version):
+    response = await handler.handle_request(
+        _make_request(
+            body={"jsonrpc": "2.0", "id": 1, "method": "ping"},
+            headers={"MCP-Protocol-Version": version},
+        )
+    )
+    assert response.status_code == 200
+    assert _body(response)["result"] == {}
+
+
+@pytest.mark.asyncio
+async def test_missing_protocol_version_header_is_served_normally(handler):
+    response = await handler.handle_request(
+        _make_request(body={"jsonrpc": "2.0", "id": 1, "method": "ping"})
+    )
+    assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_modern_version_header_is_not_rejected_so_clients_fall_back(handler):
+    """A 2026-07-28 client probes server/discover with this header and falls
+    back to initialize because it gets an error it does not recognise. A 400
+    here would change what that client sees, so the header passes and the
+    unknown method answers -32601 as before."""
+    response = await handler.handle_request(
+        _make_request(
+            body={"jsonrpc": "2.0", "id": 1, "method": "server/discover"},
+            headers={"MCP-Protocol-Version": "2026-07-28"},
+        )
+    )
+    assert response.status_code == 200
+    assert _body(response)["error"]["code"] == -32601
 
 
 @pytest.mark.asyncio

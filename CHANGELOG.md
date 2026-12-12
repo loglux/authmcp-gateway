@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.83] - 2026-12-12
+
+### Fixed
+- Streamable HTTP requires `202 Accepted` with no body for a notification or
+  a response the server accepts (2025-03-26 to 2025-11-25). The gateway
+  answered `204 No Content`. It now answers 202. A JSON-RPC response sent by
+  the client (an answer to a server request, which the gateway never sends)
+  used to be treated as an unknown method (`Method not found: None`); it is
+  now accepted with 202 as well.
+- `MCP-Protocol-Version` is validated, as required since 2025-06-18: a value
+  that is not a known MCP revision gets `400` with a JSON-RPC error that
+  lists the supported versions. A missing header is still served normally,
+  as the spec says to assume 2025-03-26. `2026-07-28` is accepted on purpose
+  and answered like any unknown method, so a 2026-07-28 client keeps falling
+  back to `initialize` instead of being told the version is unsupported.
+
+### Not changed
+- `initialize` still answers with 2025-03-26 whatever version the client
+  offers. Negotiating a newer version changes what a real client does, so it
+  is a separate release.
+
 ## [1.2.82] - 2026-12-11
 
 ### Fixed
