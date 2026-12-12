@@ -14,6 +14,9 @@ This project uses a repeatable release flow to keep PyPI, git tags, containers, 
     The `make` test targets use `venv/bin/pytest` when it exists (the venv has
     the dev extras, including the MCP SDK 2.x that `tests/contract` needs);
     the system `pytest` may carry an older SDK and fail at collection.
+  - `make conformance` — the official MCP conformance suite against a temporary
+    gateway (needs Docker). Run it when a change touches the MCP endpoint or
+    the proxy. Known failures: `tests/conformance/expected-failures.yml`.
 
 ## 2. Bump Version
 

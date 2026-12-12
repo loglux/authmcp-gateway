@@ -1,4 +1,4 @@
-.PHONY: help install install-dev format lint typecheck test test-slow test-all test-cov \
+.PHONY: help install install-dev format lint typecheck test test-slow test-all test-cov conformance \
         css build publish tag github-release clean docker-up docker-down docker-logs \
         docker-release run version
 
@@ -37,6 +37,9 @@ lint: ## Run flake8 (critical errors only) + black/isort checks
 	black --check $(SRC) $(TESTS)
 	isort --check-only $(SRC) $(TESTS)
 	flake8 $(SRC) $(TESTS) --select=E9,F63,F7,F82 --show-source
+
+conformance: ## Official MCP conformance suite against this checkout (needs Docker)
+	./scripts/conformance.sh
 
 typecheck: ## Run mypy
 	mypy $(SRC) --ignore-missing-imports

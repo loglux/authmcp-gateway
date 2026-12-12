@@ -1,0 +1,18 @@
+# Official MCP conformance scenarios this gateway is known to fail
+# (`make conformance`). The run fails on any failure not listed here, and on a
+# listed scenario that starts passing, so the list cannot go stale.
+server:
+  # The gateway returns only the backend's final answer: it does not relay what
+  # the backend sends on the response stream while a call is running.
+  - tools-call-with-logging      # log notifications
+  - tools-call-with-progress     # progress notifications
+  - tools-call-sampling          # server-to-client request
+  - tools-call-elicitation       # server-to-client request
+  - elicitation-sep1034-defaults # server-to-client request
+  - elicitation-sep1330-enums    # server-to-client request
+  # resources/subscribe and unsubscribe are not implemented.
+  - resources-subscribe
+  - resources-unsubscribe
+  # A warning, not a defect: the gateway issues no Mcp-Session-Id to clients
+  # (optional in the spec), and this scenario needs one to run.
+  - server-sse-multiple-streams

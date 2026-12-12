@@ -176,3 +176,6 @@ AGENTS.md
 
 # Local trace helper
 scripts/trace_exec.sh
+
+# Cache of the official MCP conformance suite (make conformance)
+.conformance/
