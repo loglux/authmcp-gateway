@@ -11,6 +11,9 @@ This project uses a repeatable release flow to keep PyPI, git tags, containers, 
     most releases.
   - `make test-all` — full suite including `tests/integration/` (~18 min)
     when changes touch DB, OAuth flows, or MCP proxy paths covered there.
+    The `make` test targets use `venv/bin/pytest` when it exists (the venv has
+    the dev extras, including the MCP SDK 2.x that `tests/contract` needs);
+    the system `pytest` may carry an older SDK and fail at collection.
 
 ## 2. Bump Version
 

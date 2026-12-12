@@ -5,6 +5,9 @@
 # Project paths
 SRC := src/authmcp_gateway
 TESTS := tests
+# Tests need the dev extras (the MCP SDK 2.x for tests/contract), which live in
+# the project venv; the system pytest may carry an older SDK and fail to collect.
+PYTEST := $(if $(wildcard venv/bin/pytest),venv/bin/pytest,pytest)
 TESTS_UNIT := tests/unit
 TESTS_INTEGRATION := tests/integration
 CSS_IN := $(SRC)/static/input.css
@@ -45,16 +48,16 @@ typecheck: ## Run mypy
 #                          per test on this NAS volume); run by `make test-slow`
 
 test: ## Run unit tests only (fast, default for releases)
-	pytest $(TESTS_UNIT) -v
+	$(PYTEST) $(TESTS_UNIT) -v
 
 test-slow: ## Run integration tests only (heavy fixtures, slow on NAS)
-	pytest $(TESTS_INTEGRATION) -v
+	$(PYTEST) $(TESTS_INTEGRATION) -v
 
 test-all: ## Run unit + integration (full suite)
-	pytest $(TESTS) -v
+	$(PYTEST) $(TESTS) -v
 
 test-cov: ## Run full suite with coverage report
-	pytest $(TESTS) --cov=$(SRC) --cov-report=term-missing --cov-report=html
+	$(PYTEST) $(TESTS) --cov=$(SRC) --cov-report=term-missing --cov-report=html
 
 ## ----- Build -----
 
