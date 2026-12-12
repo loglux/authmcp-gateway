@@ -22,6 +22,7 @@ from ._exceptions import (
     PROXY_TRANSPORT_ERRORS,
 )
 from ._protocol import MCP_PROTOCOL_VERSION
+from .cancellation import CANCELLABLE_METHODS, current_call
 from .store import (
     check_user_mcp_access,
     get_mcp_server,
@@ -173,6 +174,28 @@ class McpProxy:
     # GENERIC JSON-RPC PROXY
     # ========================================================================
 
+    async def notify_cancelled(
+        self, server: Dict[str, Any], request_id: int, reason: Any = None
+    ) -> None:
+        """Tell a backend to stop a request we no longer wait for (best-effort)."""
+        headers = self._get_auth_headers(server)
+        session_id = self._session_ids.get(server["id"])
+        if session_id:
+            headers["mcp-session-id"] = session_id
+        params: Dict[str, Any] = {"requestId": request_id}
+        if isinstance(reason, str):
+            params["reason"] = reason[:200]
+        try:
+            client = await self._get_client()
+            await client.post(
+                server["url"],
+                json={"jsonrpc": "2.0", "method": "notifications/cancelled", "params": params},
+                headers=headers,
+                timeout=5,
+            )
+        except httpx.HTTPError as exc:
+            logger.warning("Could not cancel request on %s: %s", server.get("name"), exc)
+
     async def _proxy_jsonrpc(
         self,
         server: Dict[str, Any],
@@ -209,6 +232,9 @@ class McpProxy:
         self._request_id_counter += 1
         request_id = self._request_id_counter
         payload = {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params or {}}
+        call = current_call.get()
+        if call is not None and method in CANCELLABLE_METHODS:
+            call.backend = (server, request_id)
 
         client = await self._get_client()
         try:
@@ -264,8 +290,10 @@ class McpProxy:
                 from .token_manager import get_token_manager
 
                 token_mgr = get_token_manager()
-                success, error = await token_mgr.refresh_server_token(
-                    server_id, triggered_by="reactive_401"
+                # Shielded: a client cancelling its call must not interrupt a
+                # refresh half way (the new refresh token would be lost).
+                success, error = await asyncio.shield(
+                    token_mgr.refresh_server_token(server_id, triggered_by="reactive_401")
                 )
                 if success:
                     refreshed = get_mcp_server(self.db_path, server_id)
@@ -688,7 +716,9 @@ class McpProxy:
             inflight = self._dedup_inflight.get(dedup_key)
             if inflight is not None:
                 logger.info("Dedup in-flight for tool '%s' (server: %s)", tool_name, server["name"])
-                data = await inflight
+                # Shielded: cancelling this waiter must not cancel the call
+                # that other requests are waiting on.
+                data = await asyncio.shield(inflight)
                 # Add gateway metadata
                 if "result" in data:
                     if "_meta" not in data["result"]:
@@ -710,6 +740,15 @@ class McpProxy:
                 allow_retry=allow_retry,
                 timeout_override_ms=timeout_override_ms,
             )
+        except asyncio.CancelledError:
+            if dedup_key:
+                inflight = self._dedup_inflight.pop(dedup_key, None)
+                if inflight is not None and not inflight.done():
+                    inflight.set_exception(
+                        RuntimeError("The call this request was waiting for was cancelled")
+                    )
+                    inflight.exception()  # there may be no waiters to retrieve it
+            raise
         except (
             Exception
         ) as exc:  # noqa: BLE001 — propagate exception to dedup waiters then re-raise

@@ -7,7 +7,7 @@ import json
 import logging
 import sqlite3
 import time
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, Optional, Union, cast
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -21,6 +21,7 @@ from ._protocol import (
     LATEST_SERVED_PROTOCOL_VERSION,
     SERVED_PROTOCOL_VERSIONS,
 )
+from .cancellation import CANCELLABLE_METHODS, CallRegistry, current_call
 from .proxy import McpProxy, PromptNotFoundError, ResourceNotFoundError, ToolNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,7 @@ class McpHandler:
     def __init__(self, db_path: str, proxy: Optional[McpProxy] = None):
         self.db_path = db_path
         self.proxy = proxy or McpProxy(db_path)
+        self._calls = CallRegistry()
 
     async def handle_request(self, request: Request, server_name: Optional[str] = None) -> Response:
         """Handle MCP JSON-RPC request.
@@ -92,6 +94,14 @@ class McpHandler:
 
             user_id = getattr(request.state, "user_id", None)
 
+            if (
+                isinstance(method, str)
+                and method in CANCELLABLE_METHODS
+                and jsonrpc_id is not None
+                and current_call.get() is None
+            ):
+                return await self._serve_cancellable(request, server_name, jsonrpc_id, method)
+
             # --- Dispatch ---
             if method == "initialize":
                 return await self._handle_initialize(
@@ -105,6 +115,10 @@ class McpHandler:
                 if jsonrpc_id is not None:
                     return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "result": {}})
                 # 202 with no body (spec: accepted, nothing to return)
+                return Response(status_code=202)
+
+            elif method == "notifications/cancelled" and jsonrpc_id is None:
+                await self._cancel_call(request, params)
                 return Response(status_code=202)
 
             elif method == "tools/list":
@@ -234,6 +248,46 @@ class McpHandler:
                 },
             }
         )
+
+    # ========================================================================
+    # CANCELLATION
+    # ========================================================================
+
+    async def _serve_cancellable(
+        self, request: Request, server_name: Optional[str], jsonrpc_id: Any, method: str
+    ) -> Response:
+        """Serve a backend-bound request so that the caller can cancel it."""
+        start_time = time.time()
+        call, response = await self._calls.run(
+            request, jsonrpc_id, lambda: self.handle_request(request, server_name)
+        )
+        if response is not None:
+            return cast(Response, response)
+        self._log_mcp(
+            method=method,
+            user_id=getattr(request.state, "user_id", None),
+            success=False,
+            error_message="cancelled by client",
+            response_time_ms=self._elapsed(start_time),
+            request_id=jsonrpc_id,
+            request=request,
+        )
+        # A cancelled request gets no JSON-RPC response: an empty event stream.
+        return Response(b"", media_type="text/event-stream")
+
+    async def _cancel_call(self, request: Request, params: Dict[str, Any]) -> None:
+        """Stop the caller's call named by ``params.requestId`` and tell the backend."""
+        request_id = params.get("requestId")
+        call = self._calls.find(request, request_id)
+        if call is None or call.task is None or call.task.done():
+            logger.info("Nothing to cancel for request %r", request_id)
+            return
+        call.cancelled_by_client = True
+        backend = call.backend
+        call.task.cancel()
+        logger.info("Cancelled request %r", request_id)
+        if backend:
+            await self.proxy.notify_cancelled(*backend, reason=params.get("reason"))
 
     # ========================================================================
     # TOOLS

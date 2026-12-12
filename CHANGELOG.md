@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.91] - 2026-12-13
+
+### Added
+- `notifications/cancelled` now stops the call it names: the gateway drops its
+  wait, tells the backend (with the request id the backend knows) and sends no
+  JSON-RPC response for the cancelled request. Before, the notification was
+  accepted and ignored, and the backend kept working.
+  Covers `tools/call`, `resources/read`, `prompts/get` and
+  `completion/complete`. Clients get no session from the gateway, so a
+  cancellation applies to the sender's own request (matched by credential and
+  request id) and does nothing when that is ambiguous.
+
 ## [1.2.90] - 2026-12-12
 
 ### Changed
