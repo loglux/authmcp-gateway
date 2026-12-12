@@ -56,6 +56,8 @@ class JWTConfig:
     refresh_token_expire_days: int = 7
     admin_token_expire_minutes: int = 480  # 8 hours for admin panel
     enforce_single_session: bool = True
+    # `aud` of issued access tokens; AppConfig sets it to the public URL.
+    audience: Optional[str] = None
 
     def __post_init__(self):
         """Validate JWT configuration."""
@@ -223,6 +225,12 @@ class AppConfig:
     def retrieval_config_ttl(self) -> float:
         """Alias for retrieval_config_ttl_seconds for backward compatibility."""
         return self.retrieval_config_ttl_seconds
+
+    def __post_init__(self):
+        # Every access token names this gateway as its audience (RFC 8707),
+        # whichever endpoint issues it.
+        if not self.jwt.audience:
+            self.jwt.audience = self.mcp_public_url.strip().rstrip("/")
 
 
 def _load_jwt_keys(

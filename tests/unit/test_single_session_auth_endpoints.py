@@ -404,10 +404,10 @@ def test_access_token_carries_audience_when_code_was_bound_to_resource(db_path):
         assert claims["aud"] == "http://localhost:8000"
 
 
-def test_access_token_has_no_audience_when_code_has_no_resource(db_path):
+def test_access_token_names_the_gateway_when_code_has_no_resource(db_path):
     with _create_test_client(db_path) as client:
         claims = _exchange_code(client, db_path, None)
-        assert "aud" not in claims
+        assert claims["aud"] == "http://localhost:8000"
 
 
 def test_token_with_audience_still_verifies(db_path):

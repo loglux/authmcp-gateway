@@ -45,6 +45,7 @@ def create_access_token(
     }
     if client_id:
         payload["client_id"] = client_id
+    audience = audience or config.audience
     if audience:
         payload["aud"] = audience
 

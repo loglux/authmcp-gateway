@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.90] - 2026-12-12
+
+### Changed
+- Every access token the gateway issues (password login, refresh, user portal,
+  admin, OAuth grants without a `resource`) now carries `aud` set to
+  `MCP_PUBLIC_URL`. Before, only tokens from a flow that sent `resource` did.
+- Accepted tokens that still have no `aud` are logged as
+  `MCP-TOKEN no-audience`. They stay valid for now; a later release can require
+  the audience once these stop appearing.
+- **Upgrade note:** a service that verifies gateway tokens itself must now
+  expect (or ignore) the `aud` claim.
+
 ## [1.2.89] - 2026-12-12
 
 ### Fixed

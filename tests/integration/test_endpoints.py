@@ -223,7 +223,12 @@ async def test_login_success_returns_token_pair(reset_settings, config):
     assert body["refresh_token"]
 
     # Access token decodes against the configured JWT secret.
-    payload = pyjwt.decode(body["access_token"], config.jwt.secret_key, algorithms=["HS256"])
+    payload = pyjwt.decode(
+        body["access_token"],
+        config.jwt.secret_key,
+        algorithms=["HS256"],
+        audience=config.mcp_public_url.rstrip("/"),
+    )
     assert payload["username"] == "alice"
     assert payload["type"] == "access"
 
