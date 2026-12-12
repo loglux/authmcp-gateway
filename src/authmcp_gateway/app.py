@@ -372,11 +372,6 @@ def create_app(config=None):
         if rate_limit_response:
             return rate_limit_response
 
-        if request.method == "GET":
-            from authmcp_gateway.mcp.sse_handler import mcp_sse_endpoint
-
-            return await mcp_sse_endpoint(request, mcp_handler, server_name=None)
-
         return await mcp_handler.handle_request(request)
 
     async def mcp_server_endpoint(request: Request):
@@ -387,33 +382,7 @@ def create_app(config=None):
 
         server_name = request.path_params.get("server_name")
 
-        if request.method == "GET":
-            from authmcp_gateway.mcp.sse_handler import mcp_sse_endpoint
-
-            return await mcp_sse_endpoint(request, mcp_handler, server_name)
-
         return await mcp_handler.handle_request(request, server_name=server_name)
-
-    async def mcp_messages_endpoint(request: Request):
-        """MCP SSE message endpoint (POST only)."""
-        rate_limit_response = _check_mcp_rate_limit(request)
-        if rate_limit_response:
-            return rate_limit_response
-
-        from authmcp_gateway.mcp.sse_handler import handle_sse_message
-
-        return await handle_sse_message(request, mcp_handler, server_name=None)
-
-    async def mcp_server_messages_endpoint(request: Request):
-        """MCP SSE message endpoint for a specific server (POST only)."""
-        rate_limit_response = _check_mcp_rate_limit(request)
-        if rate_limit_response:
-            return rate_limit_response
-
-        server_name = request.path_params.get("server_name")
-        from authmcp_gateway.mcp.sse_handler import handle_sse_message
-
-        return await handle_sse_message(request, mcp_handler, server_name=server_name)
 
     # ========================================================================
     # LIFESPAN
@@ -488,10 +457,10 @@ def create_app(config=None):
         lifespan=lifespan,
         routes=[
             # MCP Gateway
-            Route("/mcp/messages", mcp_messages_endpoint, methods=["POST"]),
-            Route("/mcp/{server_name}/messages", mcp_server_messages_endpoint, methods=["POST"]),
-            Route("/mcp/{server_name}", mcp_server_endpoint, methods=["GET", "POST"]),
-            Route("/mcp", mcp_gateway_endpoint, methods=["GET", "POST"]),
+            # POST only: Streamable HTTP lets a server that never initiates
+            # messages answer GET with 405, which Starlette does for us.
+            Route("/mcp/{server_name}", mcp_server_endpoint, methods=["POST"]),
+            Route("/mcp", mcp_gateway_endpoint, methods=["POST"]),
             # Auth endpoints
             Route("/auth/register", auth_endpoints.register, methods=["POST"]),
             Route("/auth/login", auth_endpoints.login, methods=["POST"]),

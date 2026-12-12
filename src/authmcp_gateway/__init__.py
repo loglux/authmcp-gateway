@@ -1,6 +1,6 @@
 """AuthMCP Gateway - Universal Authentication for MCP Servers."""
 
-__version__ = "1.2.87"
+__version__ = "1.2.88"
 __author__ = "loglux"
 __license__ = "MIT"
 

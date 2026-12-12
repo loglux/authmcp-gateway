@@ -343,7 +343,6 @@ curl -X POST http://localhost:9105/admin/api/mcp-servers \
 ### Protected Endpoints
 - `POST /mcp` - Aggregated MCP endpoint (all servers)
 - `POST /mcp/{server_name}` - Specific MCP server endpoint
-- `GET /mcp` - Streamable MCP endpoint (SSE/stream clients)
 - `GET /auth/me` - Current user info
 - `POST /auth/logout` - Logout
 

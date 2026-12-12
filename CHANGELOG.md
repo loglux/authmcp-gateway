@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.88] - 2026-12-12
+
+### Changed
+- `GET /mcp` and `GET /mcp/{server}` now answer 405, as Streamable HTTP
+  prescribes for a server that sends no server-initiated messages. Before, an
+  authenticated GET opened a stream announcing an `endpoint` event in the
+  2024-11-05 format, pointing at an address the gateway did not serve as such.
+  An unauthenticated GET still answers 401 and starts OAuth.
+
+### Removed
+- The leftover HTTP+SSE transport (2024-11-05): `POST /mcp/messages`,
+  `POST /mcp/{server}/messages` and `mcp/sse_handler.py`. Clients use
+  `POST /mcp` (Streamable HTTP).
+
 ## [1.2.87] - 2026-12-12
 
 ### Security
