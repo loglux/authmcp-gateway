@@ -43,6 +43,11 @@ class McpHandler:
         """
         version = request.headers.get("mcp-protocol-version")
         if version is not None and version not in KNOWN_PROTOCOL_VERSIONS:
+            logger.info(
+                "MCP-PROTO-REPLY header=%r answered=400 supported=%s",
+                version[:40],
+                list(SERVED_PROTOCOL_VERSIONS),
+            )
             return JSONResponse(
                 {
                     "jsonrpc": "2.0",
@@ -211,12 +216,19 @@ class McpHandler:
             request=request,
         )
 
+        answered = self._negotiate_version(params)
+        logger.info(
+            "MCP-PROTO-REPLY method=initialize offered=%r answered=%r",
+            params.get("protocolVersion"),
+            answered,
+        )
+
         return JSONResponse(
             {
                 "jsonrpc": "2.0",
                 "id": jsonrpc_id,
                 "result": {
-                    "protocolVersion": self._negotiate_version(params),
+                    "protocolVersion": answered,
                     "capabilities": capabilities,
                     "serverInfo": {"name": display_name, "version": __version__},
                 },

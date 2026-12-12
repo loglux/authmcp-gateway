@@ -10,6 +10,7 @@ or real DB beyond the `mcp_db` fixture for `_log_mcp` writes.
 from __future__ import annotations
 
 import json
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -420,6 +421,57 @@ async def test_initialize_without_params_answers_newest_served(handler):
     )
 
     assert body["result"]["protocolVersion"] == "2025-11-25"
+
+
+def _reply_lines(caplog):
+    return [r.getMessage() for r in caplog.records if r.getMessage().startswith("MCP-PROTO-REPLY ")]
+
+
+@pytest.mark.asyncio
+async def test_initialize_logs_offered_and_answered_version(handler, caplog):
+    """The request-side MCP-PROTO line shows what a client offered; this one
+    shows what the gateway answered, so the two can be read side by side."""
+    with caplog.at_level(logging.INFO, logger="authmcp_gateway.mcp.handler"):
+        await handler.handle_request(
+            _make_request(
+                body={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {"protocolVersion": "2026-07-28"},
+                }
+            )
+        )
+
+    assert _reply_lines(caplog) == [
+        "MCP-PROTO-REPLY method=initialize offered='2026-07-28' answered='2025-11-25'"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_rejected_header_logs_what_was_answered(handler, caplog):
+    with caplog.at_level(logging.INFO, logger="authmcp_gateway.mcp.handler"):
+        await handler.handle_request(
+            _make_request(
+                body={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                headers={"MCP-Protocol-Version": "1900-01-01"},
+            )
+        )
+
+    assert _reply_lines(caplog) == [
+        "MCP-PROTO-REPLY header='1900-01-01' answered=400 "
+        "supported=['2025-03-26', '2025-06-18', '2025-11-25']"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_ordinary_requests_log_no_reply_line(handler, caplog):
+    with caplog.at_level(logging.INFO, logger="authmcp_gateway.mcp.handler"):
+        await handler.handle_request(
+            _make_request(body={"jsonrpc": "2.0", "id": 1, "method": "ping"})
+        )
+
+    assert _reply_lines(caplog) == []
 
 
 @pytest.mark.asyncio

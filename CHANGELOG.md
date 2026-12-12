@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.86] - 2026-12-12
+
+### Added
+- A `MCP-PROTO-REPLY` log line next to the request-side `MCP-PROTO` one:
+  `method=initialize offered=... answered=...` for every handshake, and
+  `header=... answered=400 supported=[...]` when an unknown
+  `MCP-Protocol-Version` header is rejected. Observation only; responses are
+  unchanged.
+
 ## [1.2.85] - 2026-12-12
 
 ### Fixed
