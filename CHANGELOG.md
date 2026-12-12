@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.89] - 2026-12-12
+
+### Fixed
+- Resources and prompts of backends that use sessions disappeared from the
+  gateway after a restart. The health checker opened the backend session
+  first; the proxy then reused it without ever seeing the `initialize` reply
+  and assumed the backend had tools only. The health checker now records the
+  advertised capabilities along with the session. Found by the official MCP
+  conformance suite.
+
 ## [1.2.88] - 2026-12-12
 
 ### Changed

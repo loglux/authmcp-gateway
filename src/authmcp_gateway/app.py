@@ -180,6 +180,7 @@ def create_app(config=None):
         timeout=health_check_timeout,
         shared_session_ids=mcp_proxy._session_ids,
         shared_recovery_locks=mcp_proxy._session_recovery_locks,
+        shared_capabilities=mcp_proxy._capabilities_cache,
     )
 
     # Initialize token manager and refresher

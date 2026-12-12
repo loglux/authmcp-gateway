@@ -29,6 +29,7 @@ class HealthChecker:
         timeout: int = 10,
         shared_session_ids: Dict[int, str] | None = None,
         shared_recovery_locks: Dict[int, asyncio.Lock] | None = None,
+        shared_capabilities: Dict[int, Dict[str, Any]] | None = None,
     ):
         """Initialize health checker.
 
@@ -41,6 +42,9 @@ class HealthChecker:
             shared_recovery_locks: Optional per-server lock dict (from McpProxy)
                 to serialize stale-session recovery across health checks and
                 foreground MCP requests
+            shared_capabilities: Optional capability cache (from McpProxy). The
+                proxy does not re-initialize a session opened here, so what the
+                backend advertised has to be recorded for it.
         """
         self.db_path = db_path
         self.interval = interval
@@ -52,6 +56,9 @@ class HealthChecker:
         )
         self._recovery_locks: Dict[int, asyncio.Lock] = (
             shared_recovery_locks if shared_recovery_locks is not None else {}
+        )
+        self._capabilities: Dict[int, Dict[str, Any]] = (
+            shared_capabilities if shared_capabilities is not None else {}
         )
 
     def _get_recovery_lock(self, server_id: int) -> asyncio.Lock:
@@ -409,6 +416,9 @@ class HealthChecker:
             )
             session_id = resp.headers.get("mcp-session-id", "")
             if session_id:
+                # Capabilities first: once the session is visible to the proxy
+                # it will not initialize again to learn them.
+                self._record_capabilities(resp, server_id, server_name)
                 self._session_ids[server_id] = session_id
                 logger.info(f"Health check: got session ID for {server_name}")
 
@@ -435,6 +445,19 @@ class HealthChecker:
         except PROXY_DISCOVERY_ERRORS as e:
             logger.debug(f"Health check: initialize failed for {server_name}: {e}")
             return ""
+
+    def _record_capabilities(
+        self, response: httpx.Response, server_id: int, server_name: str
+    ) -> None:
+        """Keep what an ``initialize`` response advertised for the proxy."""
+        try:
+            result = parse_sse_response(response).get("result")
+        except ValueError as e:
+            logger.warning("Health check: unreadable initialize from %s: %s", server_name, e)
+            return
+        capabilities = result.get("capabilities") if isinstance(result, dict) else None
+        if isinstance(capabilities, dict):
+            self._capabilities[server_id] = capabilities
 
     def _get_auth_headers(self, server: Dict[str, Any]) -> Dict[str, str]:
         """Get authentication headers for backend MCP server."""
@@ -465,6 +488,7 @@ def initialize_health_checker(
     timeout: int = 10,
     shared_session_ids: Dict[int, str] | None = None,
     shared_recovery_locks: Dict[int, asyncio.Lock] | None = None,
+    shared_capabilities: Dict[int, Dict[str, Any]] | None = None,
 ) -> HealthChecker:
     """Initialize global health checker.
 
@@ -474,6 +498,7 @@ def initialize_health_checker(
         timeout: Request timeout in seconds
         shared_session_ids: Optional shared session dict from McpProxy
         shared_recovery_locks: Optional per-server recovery lock dict from McpProxy
+        shared_capabilities: Optional backend capability cache from McpProxy
 
     Returns:
         HealthChecker instance
@@ -485,5 +510,6 @@ def initialize_health_checker(
         timeout,
         shared_session_ids=shared_session_ids,
         shared_recovery_locks=shared_recovery_locks,
+        shared_capabilities=shared_capabilities,
     )
     return _health_checker
