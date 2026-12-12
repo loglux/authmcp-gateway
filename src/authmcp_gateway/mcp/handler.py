@@ -16,7 +16,12 @@ from authmcp_gateway import __version__
 from authmcp_gateway.utils import get_request_ip
 
 from ._exceptions import PROXY_DISCOVERY_DB_ERRORS
-from ._protocol import KNOWN_PROTOCOL_VERSIONS, LEGACY_PROTOCOL_VERSIONS, MCP_PROTOCOL_VERSION
+from ._protocol import (
+    KNOWN_PROTOCOL_VERSIONS,
+    LEGACY_PROTOCOL_VERSIONS,
+    MCP_PROTOCOL_VERSION,
+    SERVED_PROTOCOL_VERSIONS,
+)
 from .proxy import McpProxy, PromptNotFoundError, ResourceNotFoundError, ToolNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -212,7 +217,7 @@ class McpHandler:
                 "jsonrpc": "2.0",
                 "id": jsonrpc_id,
                 "result": {
-                    "protocolVersion": MCP_PROTOCOL_VERSION,
+                    "protocolVersion": self._negotiate_version(params),
                     "capabilities": capabilities,
                     "serverInfo": {"name": display_name, "version": __version__},
                 },
@@ -696,6 +701,14 @@ class McpHandler:
     # ========================================================================
     # HELPERS
     # ========================================================================
+
+    @staticmethod
+    def _negotiate_version(params: Dict[str, Any]) -> str:
+        """Answer with the client's version if served, else the long-standing default."""
+        offered = params.get("protocolVersion")
+        if isinstance(offered, str) and offered in SERVED_PROTOCOL_VERSIONS:
+            return offered
+        return MCP_PROTOCOL_VERSION
 
     @staticmethod
     def _public_fields(item: Dict[str, Any]) -> Dict[str, Any]:

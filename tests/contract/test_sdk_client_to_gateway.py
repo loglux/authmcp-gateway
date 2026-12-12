@@ -110,3 +110,20 @@ async def test_client_without_a_token_cannot_connect(gateway_app, sdk_backend_ap
     with pytest.raises(BaseException):  # noqa: B017  (401 surfaces as an exception group)
         async with connected(gateway_app, sdk_backend_app, mode, token=None) as client:
             await client.list_tools()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", MODES)
+async def test_negotiated_version_is_the_one_the_client_offered(gateway_app, sdk_backend_app, mode):
+    """The SDK offers the newest handshake-era revision; the gateway answers
+    with that same revision, and every later request (which now carries it in
+    MCP-Protocol-Version) is accepted."""
+    from mcp_types.version import HANDSHAKE_PROTOCOL_VERSIONS
+
+    async with connected(gateway_app, sdk_backend_app, mode) as client:
+        negotiated = client.protocol_version
+        assert negotiated in HANDSHAKE_PROTOCOL_VERSIONS
+        assert negotiated == "2025-11-25"
+
+        tools = await client.list_tools()
+        assert len(tools.tools) == 2

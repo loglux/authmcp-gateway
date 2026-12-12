@@ -12,6 +12,12 @@ only requires editing one place.
 #: See https://modelcontextprotocol.io/specification/2025-03-26/basic/transports#session-management
 MCP_PROTOCOL_VERSION = "2025-03-26"
 
+#: Revisions the gateway answers `initialize` with, newest last. A client
+#: that offers one of these gets it back; any other offer gets
+#: MCP_PROTOCOL_VERSION, which is what every client was answered with before
+#: negotiation existed.
+SERVED_PROTOCOL_VERSIONS = ("2025-03-26", "2025-06-18", "2025-11-25")
+
 #: Revisions that use the `initialize` handshake. This is the set the gateway
 #: serves today; they differ in features it only passes through.
 LEGACY_PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")

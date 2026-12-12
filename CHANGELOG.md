@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.84] - 2026-12-12
+
+### Changed
+- `initialize` now negotiates the protocol version instead of always
+  answering 2025-03-26. A client that offers 2025-03-26, 2025-06-18 or
+  2025-11-25 is answered with that same version, as the lifecycle spec says.
+  Any other offer (2024-11-05, an unknown or missing version) is still
+  answered with 2025-03-26, so a client that works today is unaffected.
+  Checked on a real claude.ai connector before release: it offers
+  2025-11-25, is answered 2025-11-25, and every later request (which carries
+  `MCP-Protocol-Version: 2025-11-25`) is served normally.
+
+### Added
+- Contract test that the official SDK client negotiates 2025-11-25 and keeps
+  working with the gateway afterwards.
+
 ## [1.2.83] - 2026-12-12
 
 ### Fixed

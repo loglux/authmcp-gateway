@@ -353,6 +353,59 @@ async def test_non_object_params_are_invalid_params_not_internal_error(handler):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("offered", ["2025-03-26", "2025-06-18", "2025-11-25"])
+async def test_initialize_answers_with_the_clients_version_when_served(handler, offered):
+    """Lifecycle: if the server supports the version the client offers, it
+    answers with that same version."""
+    body = _body(
+        await handler.handle_request(
+            _make_request(
+                body={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {"protocolVersion": offered},
+                }
+            )
+        )
+    )
+
+    assert body["result"]["protocolVersion"] == offered
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("offered", ["2024-11-05", "2099-01-01", "banana", 7, None, ""])
+async def test_initialize_falls_back_to_2025_03_26_for_other_offers(handler, offered):
+    """An offer the gateway does not serve gets the version it has always
+    answered with, so a client that works today keeps working."""
+    body = _body(
+        await handler.handle_request(
+            _make_request(
+                body={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {"protocolVersion": offered},
+                }
+            )
+        )
+    )
+
+    assert body["result"]["protocolVersion"] == "2025-03-26"
+
+
+@pytest.mark.asyncio
+async def test_initialize_without_params_answers_2025_03_26(handler):
+    body = _body(
+        await handler.handle_request(
+            _make_request(body={"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+        )
+    )
+
+    assert body["result"]["protocolVersion"] == "2025-03-26"
+
+
+@pytest.mark.asyncio
 async def test_initialize_reports_the_package_version(handler):
     from authmcp_gateway import __version__
 
