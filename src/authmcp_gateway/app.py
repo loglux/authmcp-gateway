@@ -21,6 +21,7 @@ from .auth import dcr_endpoints
 from .auth import endpoints as auth_endpoints
 from .auth.authorize_endpoint import authorize_page
 from .auth.oauth_code_flow import create_authorization_code_table
+from .auth.resource_indicator import address_path
 from .auth.user_store import init_database
 from .config import load_config
 from .csrf import CSRFMiddleware
@@ -224,7 +225,7 @@ def create_app(config=None):
         """Render allowed_scopes in deterministic order, optionally dropping some."""
         return sorted(s for s in config.auth.allowed_scopes if s not in extra_excluded)
 
-    async def oauth_protected_resource(_: Request) -> JSONResponse:
+    async def oauth_protected_resource(request: Request) -> JSONResponse:
         """OAuth protected resource metadata.
 
         Per MCP authorization spec, ``offline_access`` SHOULD NOT appear in
@@ -232,7 +233,10 @@ def create_app(config=None):
         token issuance on the AS, not access to this resource.
         """
         body = {
-            "resource": config.mcp_public_url,
+            "resource": config.mcp_public_url
+            + address_path(
+                request.url.path.replace("/.well-known/oauth-protected-resource", "", 1)
+            ),
             # Must equal the `issuer` below character for character (RFC 8414 3.3).
             "authorization_servers": [config.mcp_public_url],
             "scopes_supported": _sorted_scopes(extra_excluded={"offline_access"}),

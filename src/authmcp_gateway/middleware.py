@@ -10,7 +10,7 @@ import jwt
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 
-from .auth.resource_indicator import audience_is_ours
+from .auth.resource_indicator import address_path, audience_is_ours
 from .utils import _parse_scopes, get_request_ip
 
 logger = logging.getLogger(__name__)
@@ -100,6 +100,7 @@ def _auth_challenge_header(
     scopes: Optional[str] = None,
     error: Optional[str] = None,
     description: Optional[str] = None,
+    path: str = "",
 ) -> str:
     """Build WWW-Authenticate challenge header for OAuth 2.0.
 
@@ -108,11 +109,13 @@ def _auth_challenge_header(
         scopes: OAuth scopes (space or comma-separated)
         error: OAuth error code
         description: OAuth error description
+        path: Path of the address the client asked for
 
     Returns:
         WWW-Authenticate header value
     """
-    www_auth = f'Bearer resource_metadata="{mcp_public_url}/.well-known/oauth-protected-resource"'
+    metadata = f"{mcp_public_url}/.well-known/oauth-protected-resource{address_path(path)}"
+    www_auth = f'Bearer resource_metadata="{metadata}"'
     if scopes:
         www_auth += f', scope="{scopes}"'
     if error:
@@ -122,12 +125,13 @@ def _auth_challenge_header(
     return www_auth
 
 
-def _unauthorized(mcp_public_url: str, scopes: Optional[str] = None) -> Response:
+def _unauthorized(mcp_public_url: str, scopes: Optional[str] = None, path: str = "") -> Response:
     """Return 401 Unauthorized response with WWW-Authenticate header.
 
     Args:
         mcp_public_url: Public URL of the MCP server
         scopes: OAuth scopes for challenge header
+        path: Path of the address the client asked for
 
     Returns:
         401 Unauthorized response
@@ -135,7 +139,7 @@ def _unauthorized(mcp_public_url: str, scopes: Optional[str] = None) -> Response
     return JSONResponse(
         {"detail": "Unauthorized"},
         status_code=401,
-        headers={"WWW-Authenticate": _auth_challenge_header(mcp_public_url, scopes)},
+        headers={"WWW-Authenticate": _auth_challenge_header(mcp_public_url, scopes, path=path)},
     )
 
 
@@ -312,6 +316,7 @@ class McpAuthMiddleware:
         is_gateway = path == "/mcp"
         is_server_specific = path.startswith("/mcp/") and path != "/mcp/"
         is_internal = path == _streamable_path
+        address = "/mcp" if is_internal else path
 
         if not is_gateway and not is_server_specific and not is_internal:
             await self.app(scope, receive, send)
@@ -396,7 +401,7 @@ class McpAuthMiddleware:
                         )
                     if token_aud is None or not audience_is_ours(token_aud, self.mcp_public_url):
                         logger.warning("Token audience %r is not this server", token_aud)
-                        resp = _unauthorized(self.mcp_public_url, self.oauth_scopes)
+                        resp = _unauthorized(self.mcp_public_url, self.oauth_scopes, address)
                         await resp(scope, receive, send)
                         return
 
@@ -404,7 +409,7 @@ class McpAuthMiddleware:
                     jti = get_token_jti(token)
                     if jti and is_token_blacklisted(self.auth_db_path, jti):
                         logger.warning("Token is blacklisted. jti=%s", jti)
-                        resp = _unauthorized(self.mcp_public_url, self.oauth_scopes)
+                        resp = _unauthorized(self.mcp_public_url, self.oauth_scopes, address)
                         await resp(scope, receive, send)
                         return
 
@@ -417,7 +422,9 @@ class McpAuthMiddleware:
                                 logger.warning(
                                     "Token is not current. jti=%s expected=%s", jti, current_jti
                                 )
-                                resp = _unauthorized(self.mcp_public_url, self.oauth_scopes)
+                                resp = _unauthorized(
+                                    self.mcp_public_url, self.oauth_scopes, address
+                                )
                                 await resp(scope, receive, send)
                                 return
                         except (ValueError, TypeError):
@@ -456,7 +463,7 @@ class McpAuthMiddleware:
                     request.headers.get("user-agent"),
                     auth_header,
                 )
-                resp = _unauthorized(self.mcp_public_url, self.oauth_scopes)
+                resp = _unauthorized(self.mcp_public_url, self.oauth_scopes, address)
                 await resp(scope, receive, send)
                 return
         elif not token_payload and not trusted_ip:
@@ -471,7 +478,7 @@ class McpAuthMiddleware:
                 request.headers.get("user-agent"),
                 auth_header,
             )
-            resp = _unauthorized(self.mcp_public_url, self.oauth_scopes)
+            resp = _unauthorized(self.mcp_public_url, self.oauth_scopes, address)
             await resp(scope, receive, send)
             return
 

@@ -8,9 +8,19 @@ backends sit behind it, so every resource under that origin (``/mcp``,
 """
 
 from typing import Any, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def address_path(path: str) -> str:
+    """``path`` of a resource as it stands in a URL, without a trailing slash.
+
+    Protected resource metadata is kept per address (RFC 9728): its
+    ``resource`` must be identical to the URL the client uses. The path comes
+    from the request, so it is percent-encoded before it goes into a header.
+    """
+    return quote(path.rstrip("/"), safe="/:@!$&'()*+,;=-._~")
 
 
 def _origin(url: str) -> Optional[Tuple[str, str, int]]:

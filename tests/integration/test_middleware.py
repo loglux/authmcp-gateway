@@ -342,8 +342,9 @@ async def test_mcp_endpoint_without_token_returns_401(auth_middleware):
     assert _status_of(messages) == 401
     assert inner.called is False
     assert _header(messages, "WWW-Authenticate") is not None
-    assert 'resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource"' in (
-        _header(messages, "WWW-Authenticate") or ""
+    assert (
+        'resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"'
+        in (_header(messages, "WWW-Authenticate") or "")
     )
 
 
