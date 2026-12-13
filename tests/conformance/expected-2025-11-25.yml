@@ -3,11 +3,12 @@
 server:
   # The gateway returns only the backend's final answer: it does not relay
   # what the backend sends on the response stream while a call is running
-  # (log and progress notifications, sampling and elicitation requests).
-  - elicitation-sep1034-defaults:scenario-timeout
-  - elicitation-sep1330-enums:scenario-timeout
-  - tools-call-elicitation:scenario-timeout
-  - tools-call-sampling:scenario-timeout
+  # (log and progress notifications), nor the questions a 2026-07-28 backend
+  # asks, which this protocol cannot carry.
+  - elicitation-sep1034-defaults:elicitation-sep1034-general
+  - elicitation-sep1330-enums:elicitation-sep1330-general
+  - tools-call-elicitation:tools-call-elicitation
+  - tools-call-sampling:tools-call-sampling
   - tools-call-with-logging:tools-call-with-logging
   - tools-call-with-progress:tools-call-with-progress
   # resources/subscribe and unsubscribe are not implemented.

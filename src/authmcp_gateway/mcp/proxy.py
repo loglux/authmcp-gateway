@@ -22,7 +22,22 @@ from ._exceptions import (
     PROXY_TRANSPORT_ERRORS,
 )
 from ._protocol import MCP_PROTOCOL_VERSION
+from .backend_protocol import (
+    INPUT_METHODS,
+    LEGACY,
+    MODERN,
+    BackendEras,
+    carried_capabilities,
+    client_context,
+    for_old_client,
+    modern_request,
+    probe,
+    read_body,
+    wants_input,
+)
 from .cancellation import CANCELLABLE_METHODS, current_call
+from .modern import modern_enabled
+from .param_headers import header_annotations, headers_for
 from .store import (
     check_user_mcp_access,
     get_mcp_server,
@@ -42,6 +57,10 @@ _RETRY_VALUES = frozenset({"never", "safe", "safe_with_idempotency"})
 # Upper bound on pages followed per list call; a backend that never stops
 # returning nextCursor must not hold a request open forever.
 _MAX_LIST_PAGES = 50
+# A backend that stays silent on server/discover must not stall every request.
+_PROBE_TIMEOUT = 5
+# How often a modern backend may say "just send it again" to an older client.
+_MAX_BARE_RETRIES = 3
 
 
 def normalize_server_name(name: str) -> str:
@@ -150,6 +169,8 @@ class McpProxy:
         # Serialize stale-session recovery per backend to avoid concurrent
         # reinitialize races (especially with health checks + client traffic).
         self._session_recovery_locks: Dict[int, asyncio.Lock] = {}
+        #: Which protocol revision each backend speaks (shared with health checks).
+        self.eras = BackendEras()
 
     def _get_session_recovery_lock(self, server_id: int) -> asyncio.Lock:
         lock = self._session_recovery_locks.get(server_id)
@@ -178,6 +199,8 @@ class McpProxy:
         self, server: Dict[str, Any], request_id: int, reason: Any = None
     ) -> None:
         """Tell a backend to stop a request we no longer wait for (best-effort)."""
+        if self.eras.get(server) == MODERN:
+            return  # there, closing the connection is the signal
         headers = self._get_auth_headers(server)
         session_id = self._session_ids.get(server["id"])
         if session_id:
@@ -214,6 +237,9 @@ class McpProxy:
         Raises:
             httpx.HTTPError: On HTTP-level failure.
         """
+        if await self._era(server) == MODERN:
+            return await self._modern_jsonrpc(server, method, params, timeout_override_ms)
+
         server_url = server["url"]
         server_name = server["name"]
         server_id = server["id"]
@@ -368,6 +394,132 @@ class McpProxy:
 
         return parse_sse_response(response)
 
+    async def _era(self, server: Dict[str, Any]) -> str:
+        """Which protocol to speak to this backend."""
+        if not modern_enabled():
+            return LEGACY
+        return await probe(
+            await self._get_client(),
+            server,
+            self._get_auth_headers(server),
+            min(server.get("timeout") or self.timeout, _PROBE_TIMEOUT),
+            self.eras,
+        )
+
+    async def _modern_jsonrpc(
+        self,
+        server: Dict[str, Any],
+        method: str,
+        params: Optional[Dict[str, Any]],
+        timeout_override_ms: Optional[int],
+    ) -> Dict[str, Any]:
+        """One self-describing 2026-07-28 request to a backend."""
+        params = dict(params or {})
+        context = client_context.get()
+        if context is not None and method in INPUT_METHODS:
+            if context.input_responses is not None:
+                params["inputResponses"] = context.input_responses
+            if context.request_state is not None:
+                params["requestState"] = context.request_state
+
+        for _ in range(_MAX_BARE_RETRIES + 1):
+            data = await self._post_modern(server, method, params, timeout_override_ms)
+            if context is not None:
+                return data
+            if not wants_input(data):
+                break
+            result = data["result"]
+            if result.get("inputRequests") or "requestState" not in result:
+                break
+            params["requestState"] = result["requestState"]
+
+        # An older client cannot be asked a question.
+        if wants_input(data):
+            return {
+                "jsonrpc": "2.0",
+                "id": data.get("id"),
+                "error": {
+                    "code": -32603,
+                    "message": "The server needs input that this client's protocol cannot give",
+                },
+            }
+        error = data.get("error")
+        if method == "resources/read" and isinstance(error, dict):
+            if error.get("code") == -32602 and "uri" in (error.get("data") or {}):
+                error["code"] = -32002
+        return for_old_client(data)
+
+    async def _post_modern(
+        self,
+        server: Dict[str, Any],
+        method: str,
+        params: Dict[str, Any],
+        timeout_override_ms: Optional[int],
+    ) -> Dict[str, Any]:
+        server_id = server["id"]
+        timeout = (
+            timeout_override_ms / 1000 if timeout_override_ms is not None else server.get("timeout")
+        ) or self.timeout
+        self._request_id_counter += 1
+        request_id = self._request_id_counter
+        call = current_call.get()
+        if call is not None and method in CANCELLABLE_METHODS:
+            call.backend = (server, request_id)
+        capabilities = carried_capabilities(method)
+        extra: Dict[str, str] = {}
+        if method == "tools/call":
+            tool = await self._get_tool_definition(server, params["name"])
+            extra = headers_for(tool, params.get("arguments"))
+        headers, body_params = modern_request(
+            {**self._get_auth_headers(server), **extra}, method, params, capabilities
+        )
+        payload = {"jsonrpc": "2.0", "id": request_id, "method": method, "params": body_params}
+        client = await self._get_client()
+        response = await client.post(server["url"], json=payload, headers=headers, timeout=timeout)
+
+        if response.status_code == 401 and server.get("refresh_token_hash"):
+            refreshed = await self._refresh_backend_token(server, method)
+            if refreshed is not None:
+                headers, _ = modern_request(
+                    {**self._get_auth_headers(refreshed), **extra}, method, params, capabilities
+                )
+                response = await client.post(
+                    server["url"], json=payload, headers=headers, timeout=timeout
+                )
+
+        if response.status_code >= 400:
+            # Modern servers report protocol errors with an HTTP error status.
+            body = read_body(response)
+            error = body.get("error")
+            if isinstance(error, dict) and response.status_code not in (401, 403):
+                if error.get("code") not in (-32020, -32021, -32022, -32601, -32602):
+                    self.eras.forget(server_id)
+                return body
+            self.eras.forget(server_id)
+            response.raise_for_status()
+        return parse_sse_response(response)
+
+    async def _refresh_backend_token(
+        self, server: Dict[str, Any], method: str
+    ) -> Optional[Dict[str, Any]]:
+        """Refresh a backend's token after a 401; the updated server, or None."""
+        server_name = server["name"]
+        logger.warning(f"Got 401 from {server_name} for {method}, attempting token refresh")
+        try:
+            from .token_manager import get_token_manager
+
+            # Shielded: a client cancelling its call must not interrupt a
+            # refresh half way (the new refresh token would be lost).
+            success, error = await asyncio.shield(
+                get_token_manager().refresh_server_token(server["id"], triggered_by="reactive_401")
+            )
+            if success:
+                return get_mcp_server(self.db_path, server["id"])
+            logger.error(f"Token refresh failed for {server_name}: {error}")
+        except PROXY_TOKEN_REFRESH_ERRORS as refresh_error:
+            logger.error(f"Exception during token refresh: {refresh_error}")
+        return None
+
     def _get_servers(
         self, user_id: Optional[int] = None, server_name: Optional[str] = None
     ) -> List[Dict[str, Any]]:
@@ -402,6 +554,11 @@ class McpProxy:
         # that reject duplicate initialize for an active session.
         if server_id in self._capabilities_cache:
             return self._capabilities_cache[server_id]
+
+        if await self._era(server) == MODERN:
+            advertised = self.eras.capabilities(server) or {"tools": {}}
+            self._capabilities_cache[server_id] = advertised
+            return advertised
 
         # If session already exists but capability snapshot was evicted, avoid
         # another initialize and fall back to minimal conservative capabilities.
@@ -613,6 +770,18 @@ class McpProxy:
 
         return first, items
 
+    def _usable_tools(self, server_name: str, tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Leave out tools whose header annotations cannot be honoured."""
+        usable = []
+        for tool in tools:
+            if header_annotations(tool.get("inputSchema")) is None:
+                logger.warning(
+                    "Tool '%s' of %s left out: invalid x-mcp-header", tool.get("name"), server_name
+                )
+            else:
+                usable.append(tool)
+        return usable
+
     async def _fetch_tools_from_server(self, server: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Fetch tools list from a backend MCP server."""
         server_id = server["id"]
@@ -630,6 +799,8 @@ class McpProxy:
 
             if listed is not None:
                 tools = cast(List[Dict[str, Any]], listed)
+                if self.eras.get(server) == MODERN:
+                    tools = self._usable_tools(server_name, tools)
                 for tool in tools:
                     tool["_server_id"] = server_id
                     tool["_server_name"] = server_name
@@ -676,11 +847,17 @@ class McpProxy:
             server, tool_name, aggregate_mode=aggregate_mode
         )
         args = arguments or {}
+        context = client_context.get()
+        if context is not None and context.idempotency_key:
+            # The retry of an asked question is the same operation.
+            args = {**args, _IDEMPOTENCY_KEY_FIELD: context.idempotency_key}
         tool_definition = await self._get_tool_definition(server, backend_tool_name)
         execution_policy = self._get_execution_policy(tool_definition)
         args, idempotency_key, idempotency_generated = self._prepare_tool_arguments(
             execution_policy, args
         )
+        if context is not None and idempotency_generated:
+            context.idempotency_key = idempotency_key
         allow_retry = self._should_retry_tool_call(execution_policy, args)
         timeout_override_ms = execution_policy.get("timeout_ms")
         if idempotency_key:
@@ -699,6 +876,11 @@ class McpProxy:
             )
 
         dedup_key = self._build_dedup_key(server, tool_name, args)
+        if dedup_key and context is not None:
+            answered = [context.input_responses, context.request_state]
+            if any(value is not None for value in answered):
+                digest = hashlib.sha256(json.dumps(answered, sort_keys=True).encode()).hexdigest()
+                dedup_key = f"{dedup_key}:{digest}"
         if dedup_key:
             cached = self._get_dedup_cached(dedup_key)
             if cached is not None:
@@ -799,6 +981,20 @@ class McpProxy:
 
         logger.info(f"Tool '{tool_name}' executed on {server['name']}")
         return data, server
+
+    async def tool_definition(
+        self, tool_name: Any, user_id: Optional[int], server_name: Optional[str]
+    ) -> Optional[Dict[str, Any]]:
+        """The schema of a tool as this caller would reach it, or None."""
+        if not isinstance(tool_name, str):
+            return None
+        server = await self._route_tool_to_server(tool_name, user_id, server_name)
+        if not server:
+            return None
+        backend_name = self._backend_tool_name(
+            server, tool_name, aggregate_mode=server_name is None
+        )
+        return await self._get_tool_definition(server, backend_name)
 
     async def _route_tool_to_server(
         self, tool_name: str, user_id: Optional[int] = None, server_name: Optional[str] = None
@@ -1178,6 +1374,7 @@ class McpProxy:
 
     def invalidate_cache(self, server_id: Optional[int] = None):
         """Invalidate all caches for a server (or all servers)."""
+        self.eras.forget(server_id)
         if server_id:
             self._tools_cache.pop(server_id, None)
             self._resources_cache.pop(server_id, None)
@@ -1243,6 +1440,8 @@ class McpProxy:
         result = data.get("result")
         if not isinstance(result, dict):
             return False
+        if result.get("resultType") == "input_required":
+            return False  # a question, not an outcome: never replay it
         is_error = result.get("isError")
         return is_error is False or is_error is None
 

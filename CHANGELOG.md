@@ -13,8 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stateless requests with `_meta`, header checks and the revision's error
   codes, `resultType`, caching hints, and cancellation by closing the
   connection. Older revisions are served as before on the same endpoint.
-  Backends are still spoken to the old way; server-to-client questions
-  (`input_required`) and progress are not relayed yet.
+  Progress is not relayed yet.
+- With the same switch, backends that speak 2026-07-28 are spoken to that way
+  (found by `server/discover`, shown on the MCP Servers page). Their questions
+  to the user (`input_required`) reach modern clients and the answers go back;
+  the gateway seals `requestState` to the user and the request. Older clients
+  cannot be asked and get an error instead.
+- `x-mcp-header`: annotated tool arguments are sent to backends as
+  `Mcp-Param-*` headers and checked on requests from modern clients.
 
 ## [1.2.92] - 2026-12-13
 

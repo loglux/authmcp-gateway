@@ -4,8 +4,8 @@ The revision has no handshake and no sessions: every request says which
 version and capabilities it speaks, in ``_meta``, and repeats the parts that
 route it in HTTP headers. This module checks that envelope, runs the method
 through the same code the older revisions use (so permissions, routing and
-logging are one thing), and gives the answer its modern shape. Backends are
-still spoken to the old way.
+logging are one thing), and gives the answer its modern shape. How backends are
+spoken to is in ``backend_protocol.py``.
 
 Off unless switched on: ``MCP_2026_07_28=true``, or ``system.mcp_2026_enabled``
 in auth_settings.json, which takes precedence. Both are read at startup. While
@@ -15,8 +15,6 @@ off, requests are answered exactly as before, so modern clients fall back.
 from __future__ import annotations
 
 import asyncio
-import base64
-import binascii
 import json
 import logging
 import os
@@ -30,7 +28,16 @@ from authmcp_gateway.settings_manager import get_settings_manager
 
 from ._exceptions import PROXY_DISCOVERY_DB_ERRORS
 from ._protocol import MODERN_PROTOCOL_VERSIONS
+from .backend_protocol import (
+    INPUT_METHODS,
+    ClientContext,
+    InvalidRequestState,
+    client_context,
+    open_state,
+    seal_state,
+)
 from .cancellation import CANCELLABLE_METHODS, InFlightCall, current_call
+from .param_headers import decode, mismatch
 
 if TYPE_CHECKING:
     from .handler import McpHandler
@@ -119,6 +126,29 @@ async def serve(
 
         arguments = {key: value for key, value in params.items() if key != "_meta"}
         user_id = getattr(request.state, "user_id", None)
+        context = ClientContext(capabilities=params["_meta"][CAPABILITIES_KEY])
+        scope = f"{server_name}:{method}:{params.get(_NAMED.get(method, ''))}"
+        if method in INPUT_METHODS:
+            answers = arguments.pop("inputResponses", None)
+            if answers is not None and not (
+                isinstance(answers, dict) and all(isinstance(a, dict) for a in answers.values())
+            ):
+                return _error(request_id, INVALID_PARAMS, "Invalid inputResponses", 400)
+            context.input_responses = answers
+            state = arguments.pop("requestState", None)
+            if state is not None:
+                context.request_state, context.idempotency_key = open_state(state, user_id, scope)
+        client_context.set(context)
+        if method == "tools/call":
+            tool = await handler.proxy.tool_definition(params.get("name"), user_id, server_name)
+            header = mismatch(tool, params.get("arguments"), request.headers)
+            if header is not None:
+                return _error(
+                    request_id,
+                    HEADER_MISMATCH,
+                    f"Header mismatch: {header} does not match the request body",
+                    400,
+                )
 
         def run() -> Awaitable[Response]:
             return handler.dispatch(request, server_name, request_id, method, arguments, user_id)
@@ -129,7 +159,9 @@ async def serve(
                 return Response(b"", media_type="text/event-stream")
         else:
             response = await run()
-        return _modernise(response, method, arguments)
+        return _modernise(response, method, arguments, context, user_id, scope)
+    except InvalidRequestState as e:
+        return _error(request_id, INVALID_PARAMS, str(e), 200)
     except Exception as e:  # noqa: BLE001 — JSON-RPC last resort, as on the old path
         logger.exception("Error handling MCP %s request: %s", method, e)
         return _error(request_id, INTERNAL_ERROR, f"Internal error: {e}", 200)
@@ -143,16 +175,6 @@ def _error(
         error["data"] = data
     logger.info("MCP-PROTO-REPLY modern status=%s code=%s message=%r", status, code, message[:120])
     return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": error}, status_code=status)
-
-
-def _decode_header(value: str) -> Optional[str]:
-    """``=?base64?…?=`` carries values that are not plain ASCII."""
-    if value.startswith("=?base64?") and value.endswith("?="):
-        try:
-            return base64.b64decode(value[9:-2], validate=True).decode("utf-8")
-        except (binascii.Error, UnicodeDecodeError):
-            return None
-    return value
 
 
 def _check_envelope(
@@ -191,7 +213,7 @@ def _check_envelope(
     named = _NAMED.get(method)
     if named is not None:
         header = request.headers.get("mcp-name")
-        if header is None or _decode_header(header) != params.get(named):
+        if header is None or decode(header) != params.get(named):
             return mismatch("Mcp-Name does not match the request body")
     return None
 
@@ -228,7 +250,14 @@ async def _discover(
     return JSONResponse({"jsonrpc": "2.0", "id": request_id, "result": result})
 
 
-def _modernise(response: Response, method: str, params: Dict[str, Any]) -> Response:
+def _modernise(
+    response: Response,
+    method: str,
+    params: Dict[str, Any],
+    context: ClientContext,
+    user_id: Optional[int],
+    scope: str,
+) -> Response:
     """Turn an old-protocol answer into a modern one."""
     payload = json.loads(bytes(response.body))
     error = payload.get("error")
@@ -245,6 +274,14 @@ def _modernise(response: Response, method: str, params: Dict[str, Any]) -> Respo
     if not isinstance(result, dict):
         return JSONResponse(payload, status_code=response.status_code)
     result.setdefault("resultType", "complete")
+    if result["resultType"] == "input_required":
+        state = result.get("requestState")
+        if state is not None or context.idempotency_key:
+            result["requestState"] = seal_state(state, context.idempotency_key, user_id, scope)
+    else:
+        # A backend's own cache hints describe its answer, not the gateway's.
+        result.pop("ttlMs", None)
+        result.pop("cacheScope", None)
     meta = result.get("_meta")
     meta = dict(meta) if isinstance(meta, dict) else {}
     meta[SERVER_INFO_KEY] = _server_info(None)

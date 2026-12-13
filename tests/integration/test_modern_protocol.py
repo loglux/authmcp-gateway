@@ -60,6 +60,9 @@ class _Backend:
             "prompts/get": {"messages": []},
             "tools/call": self.call_result,
         }
+        if method not in results:  # an old server does not know server/discover
+            error = {"code": -32601, "message": "Method not found"}
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": message["id"], "error": error})
         if method == "tools/call":
             self.started.set()
             await self.release.wait()
@@ -263,7 +266,7 @@ async def test_a_backend_result_type_is_kept(app, backend):
     result = (await _send(app, "tools/call", {"name": "echo"})).json()["result"]
 
     assert result["resultType"] == "input_required"
-    assert result["requestState"] == "opaque"
+    assert result["requestState"] != "opaque"  # sealed to this user and request
 
 
 @pytest.mark.asyncio

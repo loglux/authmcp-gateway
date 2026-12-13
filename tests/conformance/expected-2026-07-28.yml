@@ -3,22 +3,8 @@
 server:
   # Not served yet by the gateway. This is the work list for 2026-07-28
   # (run with the path switched on).
-  - input-required-result-basic-elicitation:sep-2322-elicitation-incomplete
-  - input-required-result-basic-list-roots:sep-2322-list-roots-incomplete
-  - input-required-result-basic-sampling:sep-2322-sampling-incomplete
-  - input-required-result-capability-check:sep-2322-respect-client-capabilities
-  - input-required-result-ignore-extra-params:sep-2322-ignore-unexpected-params
-  - input-required-result-missing-input-response:sep-2322-missing-response-rerequests
-  - input-required-result-multi-round:sep-2322-multi-round-r1
-  - input-required-result-multiple-input-requests:sep-2322-multiple-inputs-incomplete
-  - input-required-result-non-tool-request:sep-2322-non-tool-incomplete
-  - input-required-result-request-state:sep-2322-request-state-incomplete
-  - input-required-result-result-type:sep-2322-result-type-included
-  - input-required-result-tampered-state:sep-2322-reject-tampered-state
   - server-stateless:sep-2575-http-server-no-independent-requests-on-stream
   - server-stateless:sep-2575-missing-capability-http-400
-  - server-stateless:sep-2575-server-no-log-without-loglevel
-  - server-stateless:sep-2575-server-rejects-undeclared-capability
   - tasks-capability-negotiation:sep-2663-server-rejects-undeclared-client
   - tasks-dispatch-and-envelope:tasks-immediate-result-shortcut
   - tasks-dispatch-and-envelope:tasks-result-type-complete-on-non-task-responses

@@ -181,6 +181,7 @@ def create_app(config=None):
         shared_session_ids=mcp_proxy._session_ids,
         shared_recovery_locks=mcp_proxy._session_recovery_locks,
         shared_capabilities=mcp_proxy._capabilities_cache,
+        shared_eras=mcp_proxy.eras,
     )
 
     # Initialize token manager and refresher
