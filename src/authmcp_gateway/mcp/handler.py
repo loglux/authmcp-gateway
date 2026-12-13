@@ -22,6 +22,7 @@ from ._protocol import (
     SERVED_PROTOCOL_VERSIONS,
 )
 from .cancellation import CANCELLABLE_METHODS, CallRegistry, current_call
+from .modern import is_modern, modern_enabled, serve
 from .proxy import McpProxy, PromptNotFoundError, ResourceNotFoundError, ToolNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -44,7 +45,12 @@ class McpHandler:
         return type.
         """
         version = request.headers.get("mcp-protocol-version")
-        if version is not None and version not in KNOWN_PROTOCOL_VERSIONS:
+        if (
+            version is not None
+            and version not in KNOWN_PROTOCOL_VERSIONS
+            # A modern request with a version we lack gets the modern error.
+            and not (modern_enabled() and await self._claims_modern(request))
+        ):
             logger.info(
                 "MCP-PROTO-REPLY header=%r answered=400 supported=%s",
                 version[:40],
@@ -81,6 +87,9 @@ class McpHandler:
         if "method" not in data and ("result" in data or "error" in data):
             return Response(status_code=202)
 
+        if modern_enabled() and is_modern(request, data):
+            return await serve(self, request, data, server_name)
+
         try:
             method: Any = data.get("method")
             raw_params: Any = data.get("params", {})
@@ -102,86 +111,7 @@ class McpHandler:
             ):
                 return await self._serve_cancellable(request, server_name, jsonrpc_id, method)
 
-            # --- Dispatch ---
-            if method == "initialize":
-                return await self._handle_initialize(
-                    jsonrpc_id, params, user_id, server_name, request
-                )
-
-            elif method == "ping":
-                return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "result": {}})
-
-            elif method in {"notifications/initialized", "initialized"}:
-                if jsonrpc_id is not None:
-                    return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "result": {}})
-                # 202 with no body (spec: accepted, nothing to return)
-                return Response(status_code=202)
-
-            elif method == "notifications/cancelled" and jsonrpc_id is None:
-                await self._cancel_call(request, params)
-                return Response(status_code=202)
-
-            elif method == "tools/list":
-                return await self._handle_tools_list(jsonrpc_id, user_id, server_name, request)
-
-            elif method == "tools/call":
-                tool_name = params.get("name")
-                arguments = params.get("arguments", {})
-                return await self._handle_tool_call(
-                    jsonrpc_id, tool_name, arguments, user_id, server_name, request
-                )
-
-            elif method == "resources/list":
-                return await self._handle_resources_list(jsonrpc_id, user_id, server_name, request)
-
-            elif method == "resources/read":
-                return await self._handle_resource_read(
-                    jsonrpc_id, params, user_id, server_name, request
-                )
-
-            elif method == "resources/templates/list":
-                return await self._handle_resource_templates_list(
-                    jsonrpc_id, user_id, server_name, request
-                )
-
-            elif method == "prompts/list":
-                return await self._handle_prompts_list(jsonrpc_id, user_id, server_name, request)
-
-            elif method == "prompts/get":
-                return await self._handle_prompt_get(
-                    jsonrpc_id, params, user_id, server_name, request
-                )
-
-            elif method == "completion/complete":
-                return await self._handle_completion(
-                    jsonrpc_id, params, user_id, server_name, request
-                )
-
-            elif method == "logging/setLevel":
-                # Accept the level but we don't use it for backend routing
-                logger.info(f"Client set log level: {params.get('level')}")
-                return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "result": {}})
-
-            elif method and method.startswith("notifications/"):
-                # Gracefully ignore any other notifications
-                if jsonrpc_id is not None:
-                    return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "result": {}})
-                # 202 with no body: JSONResponse({}) would emit "{}" with
-                # Content-Length: 2, which uvicorn/h11 rejects for an empty reply.
-                return Response(status_code=202)
-
-            else:
-                # Codex-style direct JSON-RPC: tool name as method, params as arguments
-                # See: https://github.com/openai/codex/pull/2264
-                # Only for non-namespaced methods (no "/") — namespaced unknowns get -32601
-                if method and "/" not in method:
-                    logger.info(f"Direct JSON-RPC tool call: {method} (Codex-style)")
-                    return await self._handle_tool_call(
-                        jsonrpc_id, method, params, user_id, server_name, request, direct_call=True
-                    )
-
-                logger.warning(f"Unknown MCP method: {method}")
-                return self._error_response(jsonrpc_id, -32601, f"Method not found: {method}")
+            return await self.dispatch(request, server_name, jsonrpc_id, method, params, user_id)
 
         except Exception as e:  # noqa: BLE001 — outer JSON-RPC last-resort
             # Top-level dispatcher backstop. Any exception that escapes the
@@ -190,6 +120,90 @@ class McpHandler:
             # traceback through the MCP transport.
             logger.exception(f"Error handling MCP request: {e}")
             return self._error_response(jsonrpc_id, -32603, f"Internal error: {str(e)}")
+
+    async def dispatch(
+        self,
+        request: Request,
+        server_name: Optional[str],
+        jsonrpc_id: Any,
+        method: Any,
+        params: Any,
+        user_id: Optional[int],
+    ) -> Response:
+        """Run one method. Both protocol generations come through here."""
+        if method == "initialize":
+            return await self._handle_initialize(jsonrpc_id, params, user_id, server_name, request)
+
+        elif method == "ping":
+            return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "result": {}})
+
+        elif method in {"notifications/initialized", "initialized"}:
+            if jsonrpc_id is not None:
+                return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "result": {}})
+            # 202 with no body (spec: accepted, nothing to return)
+            return Response(status_code=202)
+
+        elif method == "notifications/cancelled" and jsonrpc_id is None:
+            await self._cancel_call(request, params)
+            return Response(status_code=202)
+
+        elif method == "tools/list":
+            return await self._handle_tools_list(jsonrpc_id, user_id, server_name, request)
+
+        elif method == "tools/call":
+            tool_name = params.get("name")
+            arguments = params.get("arguments", {})
+            return await self._handle_tool_call(
+                jsonrpc_id, tool_name, arguments, user_id, server_name, request
+            )
+
+        elif method == "resources/list":
+            return await self._handle_resources_list(jsonrpc_id, user_id, server_name, request)
+
+        elif method == "resources/read":
+            return await self._handle_resource_read(
+                jsonrpc_id, params, user_id, server_name, request
+            )
+
+        elif method == "resources/templates/list":
+            return await self._handle_resource_templates_list(
+                jsonrpc_id, user_id, server_name, request
+            )
+
+        elif method == "prompts/list":
+            return await self._handle_prompts_list(jsonrpc_id, user_id, server_name, request)
+
+        elif method == "prompts/get":
+            return await self._handle_prompt_get(jsonrpc_id, params, user_id, server_name, request)
+
+        elif method == "completion/complete":
+            return await self._handle_completion(jsonrpc_id, params, user_id, server_name, request)
+
+        elif method == "logging/setLevel":
+            # Accept the level but we don't use it for backend routing
+            logger.info(f"Client set log level: {params.get('level')}")
+            return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "result": {}})
+
+        elif method and method.startswith("notifications/"):
+            # Gracefully ignore any other notifications
+            if jsonrpc_id is not None:
+                return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "result": {}})
+            # 202 with no body: JSONResponse({}) would emit "{}" with
+            # Content-Length: 2, which uvicorn/h11 rejects for an empty reply.
+            return Response(status_code=202)
+
+        else:
+            # Codex-style direct JSON-RPC: tool name as method, params as arguments
+            # See: https://github.com/openai/codex/pull/2264
+            # Only for non-namespaced methods (no "/") — namespaced unknowns get -32601
+            if method and "/" not in method:
+                logger.info(f"Direct JSON-RPC tool call: {method} (Codex-style)")
+                return await self._handle_tool_call(
+                    jsonrpc_id, method, params, user_id, server_name, request, direct_call=True
+                )
+
+            logger.warning(f"Unknown MCP method: {method}")
+            return self._error_response(jsonrpc_id, -32601, f"Method not found: {method}")
 
     # ========================================================================
     # INITIALIZE
@@ -825,6 +839,13 @@ class McpHandler:
             # log_mcp_request writes to SQLite and may also touch the
             # file-based logger; failures here must not abort the request.
             logger.error(f"Failed to log MCP request: {log_err}")
+
+    @staticmethod
+    async def _claims_modern(request: Request) -> bool:
+        try:
+            return is_modern(request, await request.json())
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return False
 
     def _error_response(self, jsonrpc_id: Any, code: int, message: str) -> JSONResponse:
         """Create JSON-RPC error response."""

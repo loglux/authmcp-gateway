@@ -98,6 +98,7 @@ docker create --name "$GATEWAY" --network "container:$BACKEND" \
   -e MCP_PUBLIC_URL=http://localhost:8000 \
   -e AUTH_SQLITE_PATH=/app/data/auth.db \
   -e RATE_LIMIT_ENABLED=false \
+  -e MCP_2026_07_28=true \
   "$GATEWAY_IMAGE" >/dev/null
 printf '{"system": {"auth_required": false}}' >"$WORK/auth_settings.json"
 docker cp "$WORK/auth_settings.json" "$GATEWAY:/app/data/auth_settings.json"

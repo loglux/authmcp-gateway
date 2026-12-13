@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- MCP 2026-07-28 for clients, off by default (`MCP_2026_07_28=true`, or
+  `system.mcp_2026_enabled` in auth_settings.json): `server/discover`,
+  stateless requests with `_meta`, header checks and the revision's error
+  codes, `resultType`, caching hints, and cancellation by closing the
+  connection. Older revisions are served as before on the same endpoint.
+  Backends are still spoken to the old way; server-to-client questions
+  (`input_required`) and progress are not relayed yet.
+
 ## [1.2.92] - 2026-12-13
 
 ### Fixed

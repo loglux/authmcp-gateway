@@ -30,3 +30,7 @@ LEGACY_PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-2
 #: 2026-07-28 is known but not served: its requests are answered like any
 #: unknown method so a 2026-07-28 client falls back to `initialize`.
 KNOWN_PROTOCOL_VERSIONS = LEGACY_PROTOCOL_VERSIONS + ("2026-07-28",)
+
+#: Stateless revisions (no `initialize`) served by `mcp/modern.py` when that is
+#: switched on.
+MODERN_PROTOCOL_VERSIONS = ("2026-07-28",)

@@ -13,7 +13,8 @@ make conformance                                   # this checkout (needs Docker
 ./scripts/conformance.sh --url http://host/mcp     # any other server, no auth
 ```
 
-The throwaway gateway runs with authentication off (the suite cannot send a
+The throwaway gateway runs with the 2026-07-28 path switched on
+(`MCP_2026_07_28=true`) and with authentication off (the suite cannot send a
 token), so authentication is covered by the project's own tests, not here.
 
 ## Expected failures

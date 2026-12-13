@@ -1,16 +1,8 @@
 # Checks that fail for MCP 2026-07-28 and why (`make conformance`). The run fails on
 # anything not listed here, and on a listed check that passes.
 server:
-  # The gateway does not serve 2026-07-28 yet: server/discover and the
-  # stateless request form are not implemented. This is the work list for it.
-  - caching:sep-2549-prompts-list-caching-hints
-  - caching:sep-2549-resources-list-caching-hints
-  - caching:sep-2549-resources-templates-list-caching-hints
-  - caching:sep-2549-tools-list-caching-hints
-  - caching:wire-schema-valid
-  - completion-complete:wire-schema-valid
-  - http-custom-header-server-validation:wire-schema-valid
-  - http-header-validation:wire-schema-valid
+  # Not served yet by the gateway. This is the work list for 2026-07-28
+  # (run with the path switched on).
   - input-required-result-basic-elicitation:sep-2322-elicitation-incomplete
   - input-required-result-basic-list-roots:sep-2322-list-roots-incomplete
   - input-required-result-basic-sampling:sep-2322-sampling-incomplete
@@ -23,56 +15,15 @@ server:
   - input-required-result-request-state:sep-2322-request-state-incomplete
   - input-required-result-result-type:sep-2322-result-type-included
   - input-required-result-tampered-state:sep-2322-reject-tampered-state
-  - input-required-result-unsupported-methods:wire-schema-valid
-  - json-schema-2020-12:wire-schema-valid
-  - prompts-get-embedded-resource:wire-schema-valid
-  - prompts-get-simple:wire-schema-valid
-  - prompts-get-with-args:wire-schema-valid
-  - prompts-get-with-image:wire-schema-valid
-  - prompts-list:wire-schema-valid
-  - resources-list:wire-schema-valid
-  - resources-read-binary:wire-schema-valid
-  - resources-read-text:wire-schema-valid
-  - resources-templates-read:wire-schema-valid
-  - sep-2164-resource-not-found:sep-2164-data-uri
-  - sep-2164-resource-not-found:sep-2164-error-code
-  - server-stateless:sep-2575-discover-capabilities-match-handlers
-  - server-stateless:sep-2575-http-server-error-jsonrpc-id
-  - server-stateless:sep-2575-http-server-header-mismatch-400
-  - server-stateless:sep-2575-http-server-meta-invalid-400
-  - server-stateless:sep-2575-http-server-method-not-found-404
-  - server-stateless:sep-2575-http-server-method-not-found-404-initialize
-  - server-stateless:sep-2575-http-server-method-not-found-404-logging-setlevel
-  - server-stateless:sep-2575-http-server-method-not-found-404-ping
-  - server-stateless:sep-2575-http-server-method-not-found-404-resources-subscribe
-  - server-stateless:sep-2575-http-server-method-not-found-404-resources-unsubscribe
   - server-stateless:sep-2575-http-server-no-independent-requests-on-stream
   - server-stateless:sep-2575-missing-capability-http-400
-  - server-stateless:sep-2575-request-meta-client-info-optional
-  - server-stateless:sep-2575-request-meta-invalid-missing-client-capabilities
-  - server-stateless:sep-2575-request-meta-invalid-missing-meta
-  - server-stateless:sep-2575-request-meta-invalid-missing-protocol-version
-  - server-stateless:sep-2575-server-declares-prompts-in-discover
-  - server-stateless:sep-2575-server-honors-notification-filter
-  - server-stateless:sep-2575-server-identifies-in-result-meta
-  - server-stateless:sep-2575-server-implements-discover
   - server-stateless:sep-2575-server-no-log-without-loglevel
   - server-stateless:sep-2575-server-rejects-undeclared-capability
-  - server-stateless:sep-2575-server-sends-subscription-ack
-  - server-stateless:sep-2575-server-tags-subscription-id
-  - server-stateless:sep-2575-server-unsupported-version-error
+  - tasks-capability-negotiation:sep-2663-server-rejects-undeclared-client
   - tasks-dispatch-and-envelope:tasks-immediate-result-shortcut
   - tasks-dispatch-and-envelope:tasks-result-type-complete-on-non-task-responses
   - tasks-lifecycle:tasks-sync-tool-call
-  - tools-call-audio:wire-schema-valid
-  - tools-call-embedded-resource:wire-schema-valid
-  - tools-call-error:wire-schema-valid
-  - tools-call-image:wire-schema-valid
-  - tools-call-mixed-content:wire-schema-valid
-  - tools-call-simple-text:wire-schema-valid
   - tools-call-with-progress:tools-call-with-progress
-  - tools-call-with-progress:wire-schema-valid
-  - tools-list:wire-schema-valid
   # The suite's reference server fails these as well when tested directly,
   # so they say nothing about the gateway yet.
   - http-custom-header-server-validation:sep-2243-server-decode-base64
@@ -80,8 +31,9 @@ server:
   - http-custom-header-server-validation:sep-2243-server-reject-invalid-param-chars
   - http-custom-header-server-validation:sep-2243-server-reject-param-mismatch
   - http-custom-header-server-validation:sep-2243-server-validate-param-match
-  - http-header-validation:sep-2243-server-reject-error-code
-  - http-header-validation:sep-2243-server-reject-invalid-headers
+  - tasks-capability-negotiation:sep-2663-tasks-methods-non-declaring
+  - tasks-capability-negotiation:tasks-extension-advertised
+  - tasks-capability-negotiation:tasks-per-request-meta-opt-in
   - tasks-dispatch-and-envelope:sep-2663-durable-create-strong-consistency
   - tasks-dispatch-and-envelope:sep-2663-legacy-task-param-ignored
   - tasks-dispatch-and-envelope:sep-2663-tasks-get-invalid-task-id-32602
@@ -99,7 +51,6 @@ server:
   - tasks-mrtr-input:tasks-mrtr-tasks-update-resumes
   - tasks-request-headers:sep-2663-routing-headers-accepted-on-tasks-get
   - tasks-request-headers:sep-2663-server-rejects-mismatched-mcp-name-on-tasks-get
-  - tasks-request-headers:tasks-headers-reject-mismatched-method
   - tasks-request-headers:tasks-headers-tolerate-mcp-method-on-tools-call
   - tasks-request-state-removal:tasks-request-state-removal-setup
   - tasks-required-task-error:sep-2663-server-returns-missing-capability-when-required
