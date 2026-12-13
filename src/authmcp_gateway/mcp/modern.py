@@ -38,6 +38,8 @@ from .backend_protocol import (
 )
 from .cancellation import CANCELLABLE_METHODS, InFlightCall, current_call
 from .param_headers import decode, mismatch
+from .relay import RELAYED_METHODS, relay_for
+from .relay import serve as serve_relayed
 
 if TYPE_CHECKING:
     from .handler import McpHandler
@@ -151,16 +153,33 @@ async def serve(
                     400,
                 )
 
-        def run() -> Awaitable[Response]:
-            return handler.dispatch(request, server_name, request_id, method, arguments, user_id)
+        async def run() -> Response:
+            response = await handler.dispatch(
+                request, server_name, request_id, method, arguments, user_id
+            )
+            return _modernise(response, method, arguments, context, user_id, scope)
 
-        if method in CANCELLABLE_METHODS:
-            response = await _until_disconnect(handler, request, run)
-            if response is None:  # the client went away; nobody to answer
-                return Response(b"", media_type="text/event-stream")
-        else:
-            response = await run()
-        return _modernise(response, method, arguments, context, user_id, scope)
+        if method not in CANCELLABLE_METHODS:
+            return await run()
+        relay = relay_for(request, params, modern=True) if method in RELAYED_METHODS else None
+
+        async def relayed() -> Response:
+            if relay is None:
+                return await run()
+            call = current_call.get()
+
+            async def abandon() -> None:
+                if call is not None and call.backend:
+                    await handler.proxy.notify_cancelled(
+                        *call.backend, reason="client closed the connection"
+                    )
+
+            return await serve_relayed(relay, request_id, run, abandon)
+
+        answer = await _until_disconnect(handler, request, relayed)
+        if answer is None:  # the client went away; nobody to answer
+            return Response(b"", media_type="text/event-stream")
+        return answer
     except InvalidRequestState as e:
         return _error(request_id, INVALID_PARAMS, str(e), 200)
     except Exception as e:  # noqa: BLE001 — JSON-RPC last resort, as on the old path

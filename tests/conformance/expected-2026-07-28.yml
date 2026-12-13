@@ -3,12 +3,13 @@
 server:
   # Not served yet by the gateway. This is the work list for 2026-07-28
   # (run with the path switched on).
+  # The reference server answers this check's tool with two JSON objects in one
+  # application/json body; the gateway takes one object, as the spec says.
   - server-stateless:sep-2575-http-server-no-independent-requests-on-stream
   - tasks-capability-negotiation:sep-2663-server-rejects-undeclared-client
   - tasks-dispatch-and-envelope:tasks-immediate-result-shortcut
   - tasks-dispatch-and-envelope:tasks-result-type-complete-on-non-task-responses
   - tasks-lifecycle:tasks-sync-tool-call
-  - tools-call-with-progress:tools-call-with-progress
   # The suite's reference server fails these as well when tested directly,
   # so they say nothing about the gateway yet.
   - http-custom-header-server-validation:sep-2243-server-decode-base64

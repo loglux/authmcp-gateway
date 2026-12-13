@@ -13,7 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stateless requests with `_meta`, header checks and the revision's error
   codes, `resultType`, caching hints, and cancellation by closing the
   connection. Older revisions are served as before on the same endpoint.
-  Progress is not relayed yet.
+- Progress and log notifications a backend sends during a call now reach the
+  client, as an event stream; a call with nothing to report is answered with
+  plain JSON as before. This applies to every client, whether or not the
+  2026-07-28 switch is on.
 - With the same switch, backends that speak 2026-07-28 are spoken to that way
   (found by `server/discover`, shown on the MCP Servers page). Their questions
   to the user (`input_required`) reach modern clients and the answers go back;

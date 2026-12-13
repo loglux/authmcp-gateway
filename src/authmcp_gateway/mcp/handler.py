@@ -24,6 +24,8 @@ from ._protocol import (
 from .cancellation import CANCELLABLE_METHODS, CallRegistry, current_call
 from .modern import is_modern, modern_enabled, serve
 from .proxy import McpProxy, PromptNotFoundError, ResourceNotFoundError, ToolNotFoundError
+from .relay import RELAYED_METHODS, relay_for
+from .relay import serve as relay_serve
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +111,16 @@ class McpHandler:
                 and jsonrpc_id is not None
                 and current_call.get() is None
             ):
-                return await self._serve_cancellable(request, server_name, jsonrpc_id, method)
+                relay = None
+                if method in RELAYED_METHODS:
+                    relay = relay_for(request, params, modern=False)
+                if relay is None:
+                    return await self._serve_cancellable(request, server_name, jsonrpc_id, method)
+                return await relay_serve(
+                    relay,
+                    jsonrpc_id,
+                    lambda: self._serve_cancellable(request, server_name, jsonrpc_id, method),
+                )
 
             return await self.dispatch(request, server_name, jsonrpc_id, method, params, user_id)
 

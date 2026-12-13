@@ -38,6 +38,7 @@ from .backend_protocol import (
 from .cancellation import CANCELLABLE_METHODS, current_call
 from .modern import modern_enabled
 from .param_headers import header_annotations, headers_for
+from .relay import post as relay_post
 from .store import (
     check_user_mcp_access,
     get_mcp_server,
@@ -264,9 +265,7 @@ class McpProxy:
 
         client = await self._get_client()
         try:
-            response = await client.post(
-                server_url, json=payload, headers=headers, timeout=server_timeout
-            )
+            response = await relay_post(client, server_url, payload, headers, server_timeout)
         except httpx.TimeoutException:
             # Stale session can cause backends to hang instead of returning 400.
             # If we had a session, clear it and retry with fresh initialize.
@@ -293,9 +292,7 @@ class McpProxy:
                     headers.pop("mcp-session-id", None)
                     if recovered_session:
                         headers["mcp-session-id"] = recovered_session
-                response = await client.post(
-                    server_url, json=payload, headers=headers, timeout=server_timeout
-                )
+                response = await relay_post(client, server_url, payload, headers, server_timeout)
             else:
                 raise
 
@@ -332,8 +329,8 @@ class McpProxy:
                         headers = self._get_auth_headers(server)
                         if session_id:
                             headers["mcp-session-id"] = session_id
-                        response = await client.post(
-                            server_url, json=payload, headers=headers, timeout=server_timeout
+                        response = await relay_post(
+                            client, server_url, payload, headers, server_timeout
                         )
                         logger.info(
                             f"Retry after token refresh succeeded for {method} on {server_name}"
@@ -379,8 +376,8 @@ class McpProxy:
                     headers.pop("mcp-session-id", None)
                     if current_session:
                         headers["mcp-session-id"] = current_session
-                        response = await client.post(
-                            server_url, json=payload, headers=headers, timeout=server_timeout
+                        response = await relay_post(
+                            client, server_url, payload, headers, server_timeout
                         )
 
         response.raise_for_status()
@@ -475,7 +472,7 @@ class McpProxy:
         )
         payload = {"jsonrpc": "2.0", "id": request_id, "method": method, "params": body_params}
         client = await self._get_client()
-        response = await client.post(server["url"], json=payload, headers=headers, timeout=timeout)
+        response = await relay_post(client, server["url"], payload, headers, timeout)
 
         if response.status_code == 401 and server.get("refresh_token_hash"):
             refreshed = await self._refresh_backend_token(server, method)
@@ -483,9 +480,7 @@ class McpProxy:
                 headers, _ = modern_request(
                     {**self._get_auth_headers(refreshed), **extra}, method, params, capabilities
                 )
-                response = await client.post(
-                    server["url"], json=payload, headers=headers, timeout=timeout
-                )
+                response = await relay_post(client, server["url"], payload, headers, timeout)
 
         if response.status_code >= 400:
             # Modern servers report protocol errors with an HTTP error status.
