@@ -674,6 +674,48 @@ async def test_proto_log_records_initialize_declared_version(auth_middleware, ca
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("modern", [False, True], ids=["initialize", "modern-meta"])
+async def test_proto_log_records_what_the_client_can_do(auth_middleware, caplog, modern):
+    """Which clients can be asked questions has to be measured before the
+    gateway relays them: old ones say so on initialize, modern ones in _meta."""
+    middleware, _ = auth_middleware
+    info = {"name": "probe", "version": "3.1"}
+    capabilities = {"elicitation": {"form": {}, "url": {}}, "sampling": {}}
+    if modern:
+        method = "tools/call"
+        params = {
+            "_meta": {
+                "io.modelcontextprotocol/clientInfo": info,
+                "io.modelcontextprotocol/clientCapabilities": capabilities,
+            }
+        }
+    else:
+        method = "initialize"
+        params = {"clientInfo": info, "capabilities": capabilities}
+    body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+    with caplog.at_level("INFO", logger="authmcp_gateway.middleware"):
+        await _drive(middleware, _make_scope(path="/mcp"), body=json.dumps(body).encode())
+
+    line = _proto_records(caplog)[0]
+    assert "client='probe/3.1'" in line
+    assert "capabilities=['elicitation.form', 'elicitation.url', 'sampling']" in line
+
+
+@pytest.mark.asyncio
+async def test_proto_log_survives_odd_capabilities(auth_middleware, caplog):
+    middleware, _ = auth_middleware
+    params = {"clientInfo": "me", "capabilities": {"x\nFAKE": 5, "y" * 500: {}}}
+    body = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": params}
+    with caplog.at_level("INFO", logger="authmcp_gateway.middleware"):
+        await _drive(middleware, _make_scope(path="/mcp"), body=json.dumps(body).encode())
+
+    line = _proto_records(caplog)[0]
+    assert "\n" not in line
+    assert "client=None" in line
+    assert len(line) < 500
+
+
+@pytest.mark.asyncio
 async def test_proto_log_never_contains_credentials(auth_middleware, caplog):
     middleware, _ = auth_middleware
     secret = "super-secret-bearer-value"

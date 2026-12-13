@@ -22,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `x-mcp-header`: annotated tool arguments are sent to backends as
   `Mcp-Param-*` headers and checked on requests from modern clients.
 
+## [1.2.93] - 2026-12-13
+
+### Changed
+- The `MCP-PROTO` log line also names the client (`clientInfo`) and what it
+  says it can do (`capabilities`, for example `elicitation.form`). Logging
+  only: nothing sent to clients changes.
+
 ## [1.2.92] - 2026-12-13
 
 ### Fixed
