@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-13
+
+### Security
+- The address for refreshing a backend's token was built by stripping any
+  trailing `/`, `m`, `c` and `p` characters from the server URL:
+  `https://example.com/mcp` became `https://example.co`, and the refresh token
+  was sent there. Only the `/mcp` suffix is removed now. If a backend with a
+  refresh token has a host ending in one of those letters (such as `.com` or
+  `.app`) and `/mcp` in its URL, or nothing after the host, rotate that token.
+
 ## [1.3.0] - 2026-12-13
 
 The move to MCP 2026-07-28 is complete and verified on a live installation. No

@@ -210,7 +210,7 @@ class TokenManager:
             return False, error_msg
 
         # Build full URL for token endpoint
-        base_url = server["url"].rstrip("/mcp").rstrip("/")
+        base_url = server["url"].rstrip("/").removesuffix("/mcp")
         token_url = f"{base_url}{refresh_endpoint}"
 
         try:
