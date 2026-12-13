@@ -386,7 +386,11 @@ class McpAuthMiddleware:
                 # Verify JWT token
                 try:
                     from .auth.jwt_handler import get_token_jti, verify_token
-                    from .auth.user_store import get_current_user_token_jti, is_token_blacklisted
+                    from .auth.user_store import (
+                        get_active_user,
+                        get_current_user_token_jti,
+                        is_token_blacklisted,
+                    )
 
                     token_payload = verify_token(token, "access", self.jwt_config)
 
@@ -409,6 +413,14 @@ class McpAuthMiddleware:
                     jti = get_token_jti(token)
                     if jti and is_token_blacklisted(self.auth_db_path, jti):
                         logger.warning("Token is blacklisted. jti=%s", jti)
+                        resp = _unauthorized(self.mcp_public_url, self.oauth_scopes, address)
+                        await resp(scope, receive, send)
+                        return
+
+                    # A disabled or deleted user's token stops working at once
+                    subject = str(token_payload.get("sub", ""))
+                    if subject.isdigit() and not get_active_user(self.auth_db_path, int(subject)):
+                        logger.warning("Token user %s is disabled or gone", subject)
                         resp = _unauthorized(self.mcp_public_url, self.oauth_scopes, address)
                         await resp(scope, receive, send)
                         return

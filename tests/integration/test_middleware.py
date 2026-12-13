@@ -16,6 +16,7 @@ import jwt as pyjwt
 import pytest
 
 from authmcp_gateway import middleware as mw
+from authmcp_gateway.auth.user_store import create_user
 from authmcp_gateway.config import JWTConfig
 
 # ---------------------------------------------------------------------------
@@ -122,6 +123,8 @@ def jwt_cfg() -> JWTConfig:
 def auth_middleware(initialized_db, jwt_cfg):
     """Build McpAuthMiddleware around a recording inner app, with the
     middleware globals reset to a known state."""
+    # Tokens in these tests carry sub=1: the user they act for must exist
+    create_user(initialized_db, "alice", "alice@example.com", "unused-password-hash")
     inner = _RecordingApp()
     mw.set_middleware_config(
         static_bearer_tokens=set(),

@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.2] - 2026-12-13
+
+### Security
+- A disabled or deleted user's access token stops working at once: on the MCP
+  endpoints, in the admin panel and in the account portal. Before, it worked
+  until it expired. The admin panel also no longer trusts the token's own
+  superuser claim, so a demoted admin loses access too. A disabled user can no
+  longer sign in to the account portal.
+
 ## [1.3.1] - 2026-12-13
 
 ### Security

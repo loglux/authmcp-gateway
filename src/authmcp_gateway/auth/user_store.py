@@ -348,6 +348,19 @@ def get_user_by_id(db_path: str, user_id: int) -> Optional[Dict[str, Any]]:
         return dict(row) if row else None
 
 
+def get_active_user(db_path: str, user_id: int) -> Optional[Dict[str, Any]]:
+    """The user a token may still act for.
+
+    A token stays signed and unexpired after its user is disabled or deleted,
+    so every place that accepts one asks here.
+
+    Returns:
+        The user, or None if there is no such user or the account is disabled.
+    """
+    user = get_user_by_id(db_path, user_id)
+    return user if user and user["is_active"] else None
+
+
 def update_last_login(db_path: str, user_id: int):
     """Update last_login_at timestamp for user.
 

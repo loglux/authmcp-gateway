@@ -10,8 +10,8 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from authmcp_gateway.auth.jwt_handler import decode_token_unsafe, verify_token
 from authmcp_gateway.auth.user_store import (
+    get_active_user,
     get_current_admin_token_jti,
-    get_user_by_id,
     is_token_blacklisted,
 )
 from authmcp_gateway.config import AppConfig
@@ -85,7 +85,6 @@ class AdminAuthMiddleware(BaseHTTPMiddleware):
             if not sub:
                 return self._unauthorized(request, "Invalid token: missing sub")
             user_id = int(sub)
-            is_superuser = payload.get("is_superuser", False)
 
             # Enforce single active token per user (if enabled)
             if self.config.jwt.enforce_single_session:
@@ -93,14 +92,16 @@ class AdminAuthMiddleware(BaseHTTPMiddleware):
                 if current_jti and jti and jti != current_jti:
                     return self._unauthorized(request, "Token has been rotated")
 
-            if not is_superuser:
-                # Double-check in database
-                user = get_user_by_id(self.config.auth.sqlite_path, user_id)
-                if not user or not user.get("is_superuser"):
-                    # Redirect non-admin users to account portal instead of 403
-                    if not request.url.path.startswith("/admin/api/"):
-                        return RedirectResponse(url="/account", status_code=302)
-                    return self._forbidden(request)
+            # The database decides, not the claims: the account may have been
+            # disabled, deleted or demoted since the token was issued.
+            user = get_active_user(self.config.auth.sqlite_path, user_id)
+            if not user:
+                return self._unauthorized(request, "Account is disabled")
+            if not user.get("is_superuser"):
+                # Redirect non-admin users to account portal instead of 403
+                if not request.url.path.startswith("/admin/api/"):
+                    return RedirectResponse(url="/account", status_code=302)
+                return self._forbidden(request)
 
             # Attach user info to request state
             request.state.user_id = user_id

@@ -10,7 +10,7 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 
 from authmcp_gateway.admin.routes import get_config, render_template
 from authmcp_gateway.auth.jwt_handler import decode_token_unsafe, verify_token
-from authmcp_gateway.auth.user_store import is_token_blacklisted
+from authmcp_gateway.auth.user_store import get_active_user, is_token_blacklisted
 from authmcp_gateway.utils import get_request_ip
 
 logger = logging.getLogger(__name__)
@@ -60,12 +60,14 @@ def _verify_user_token_or_401(
         jti = decode_token_unsafe(token).get("jti")
         if jti and is_token_blacklisted(_config.auth.sqlite_path, jti):
             return None, JSONResponse({"detail": "Token revoked"}, status_code=401)
+        if not get_active_user(_config.auth.sqlite_path, int(payload["sub"])):
+            return None, JSONResponse({"detail": "Account is disabled"}, status_code=401)
         if payload.get("is_superuser"):
             return None, JSONResponse(
                 {"detail": "Admin accounts must use the admin panel."}, status_code=403
             )
         return payload, None
-    except (jwt.PyJWTError, sqlite3.Error):
+    except (jwt.PyJWTError, sqlite3.Error, KeyError, ValueError, TypeError):
         return None, JSONResponse({"detail": "Invalid or expired token"}, status_code=401)
 
 
@@ -87,7 +89,9 @@ async def user_portal(request: Request) -> Response:
         payload = verify_token(token, "access", _config.jwt)
         if payload.get("is_superuser"):
             return RedirectResponse(url="/admin", status_code=302)
-    except jwt.PyJWTError:
+        if not get_active_user(_config.auth.sqlite_path, int(payload["sub"])):
+            return RedirectResponse(url="/login", status_code=302)
+    except (jwt.PyJWTError, sqlite3.Error, KeyError, ValueError, TypeError):
         return RedirectResponse(url="/login", status_code=302)
 
     username = payload.get("username")
@@ -134,7 +138,7 @@ async def user_login_api(request: Request) -> JSONResponse:
     upgraded_hash = None
     if user:
         password_ok, upgraded_hash = verify_password_with_rehash(password, user["password_hash"])
-    if not user or not password_ok:
+    if not user or not password_ok or not user["is_active"]:
         log_auth_event(
             db_path=_config.auth.sqlite_path,
             event_type="login",
