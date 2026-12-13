@@ -70,7 +70,6 @@ server:
   - tools-call-image:wire-schema-valid
   - tools-call-mixed-content:wire-schema-valid
   - tools-call-simple-text:wire-schema-valid
-  - tools-call-with-progress:tools-call-with-progress
   - tools-call-with-progress:wire-schema-valid
   - tools-list:wire-schema-valid
   # The suite's reference server fails these as well when tested directly,
