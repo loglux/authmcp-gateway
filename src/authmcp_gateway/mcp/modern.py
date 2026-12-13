@@ -8,8 +8,8 @@ logging are one thing), and gives the answer its modern shape. Backends are
 still spoken to the old way.
 
 Off unless switched on: ``MCP_2026_07_28=true``, or ``system.mcp_2026_enabled``
-in auth_settings.json, which takes precedence and needs no restart. While off,
-requests are answered exactly as before, so modern clients fall back.
+in auth_settings.json, which takes precedence. Both are read at startup. While
+off, requests are answered exactly as before, so modern clients fall back.
 """
 
 from __future__ import annotations
