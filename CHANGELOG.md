@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-13
+
+The move to MCP 2026-07-28 is complete and verified on a live installation. No
+code changes since 1.2.99; this entry sums up what 1.2.90 to 1.2.99 brought.
+
+- MCP 2026-07-28 for clients and backends, older revisions served as before.
+  It stays off by default: set `MCP_2026_07_28=true` to turn it on.
+- Access tokens are bound to this gateway: tokens without an audience, or with
+  another one, are rejected. Each MCP address is described as its own resource.
+- Every address requires sign-in from the first message.
+- Progress and log messages of a long call reach the client.
+- The admin shows which MCP revision each server and client speaks.
+
 ## [1.2.99] - 2026-12-13
 
 ### Changed
