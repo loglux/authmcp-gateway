@@ -157,9 +157,12 @@ def _make_jwt(
         "iat": datetime.now(timezone.utc),
         "exp": datetime.now(timezone.utc) + timedelta(hours=1),
         "jti": jti,
+        "aud": "https://mcp.example.com",
     }
     if extra:
         payload.update(extra)
+    if payload["aud"] is None:
+        del payload["aud"]
     return pyjwt.encode(payload, jwt_cfg.secret_key, algorithm="HS256")
 
 
@@ -831,13 +834,18 @@ async def test_token_issued_for_another_audience_is_rejected(auth_middleware, jw
 
 
 @pytest.mark.asyncio
-async def test_token_without_audience_is_still_accepted(auth_middleware, jwt_cfg):
-    """Tokens issued before audience binding existed carry no `aud`."""
+@pytest.mark.parametrize("path", ["/mcp", "/mcp/some-server"])
+async def test_token_without_audience_is_rejected(auth_middleware, jwt_cfg, path):
+    """A server MUST accept only tokens issued for it (MCP authorization)."""
     middleware, inner = auth_middleware
-    token = _make_jwt(jwt_cfg)
-    messages = await _call_with_token(middleware, token)
-    assert _status_of(messages) == 200
-    assert inner.called is True
+    token = _make_jwt(jwt_cfg, extra={"aud": None})
+    messages = await _drive(
+        middleware,
+        _make_scope(path=path, headers={"Authorization": f"Bearer {token}"}),
+        body=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode(),
+    )
+    assert _status_of(messages) == 401
+    assert inner.called is False
 
 
 # ---------------------------------------------------------------------------

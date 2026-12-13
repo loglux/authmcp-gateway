@@ -385,20 +385,16 @@ class McpAuthMiddleware:
 
                     token_payload = verify_token(token, "access", self.jwt_config)
 
-                    # Tokens issued for another resource must not be accepted here.
-                    # Tokens without `aud` predate audience binding and stay valid.
+                    # Only tokens issued for this server are accepted (MCP
+                    # authorization, RFC 8707).
                     token_aud = token_payload.get("aud")
                     if token_aud is None:
-                        # Counted so that requiring `aud` can be turned on once
-                        # these stop appearing.
                         logger.info(
                             "MCP-TOKEN no-audience user_id=%s client_id=%s",
                             token_payload.get("sub"),
                             token_payload.get("client_id"),
                         )
-                    if token_aud is not None and not audience_is_ours(
-                        token_aud, self.mcp_public_url
-                    ):
+                    if token_aud is None or not audience_is_ours(token_aud, self.mcp_public_url):
                         logger.warning("Token audience %r is not this server", token_aud)
                         resp = _unauthorized(self.mcp_public_url, self.oauth_scopes)
                         await resp(scope, receive, send)

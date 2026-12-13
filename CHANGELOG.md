@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.98] - 2026-12-13
+
+### Security
+- The MCP endpoints reject an access token without an audience (`aud`), as the
+  MCP authorization spec requires. Tokens issued since 1.2.90 carry it. A token
+  issued earlier now gets 401: OAuth clients can refresh it, a token pasted
+  into a client by hand has to be issued again.
+
 ## [1.2.97] - 2026-12-13
 
 ### Added

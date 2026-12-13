@@ -2,7 +2,7 @@
 
 The MCP authorization spec requires a server to reject tokens that were not
 issued for it. Before it can require an audience, every issuing path has to
-set one; until old tokens expire, tokens without it are accepted and counted.
+set one, and the MCP endpoints reject a token without it.
 """
 
 from __future__ import annotations
@@ -93,8 +93,8 @@ async def test_password_login_and_refresh_issue_audience_bound_tokens(client):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("bound", [False, True], ids=["no-aud", "with-aud"])
-async def test_accepted_tokens_without_an_audience_are_logged(client, config, caplog, bound):
-    """This line is how an operator knows when requiring an audience is safe."""
+async def test_tokens_without_an_audience_are_rejected_and_logged(client, config, caplog, bound):
+    """The log line tells an operator why a client suddenly gets 401."""
     legacy = JWTConfig(algorithm="HS256", secret_key=config.jwt.secret_key)
     token = create_access_token(1, "alice", False, config.jwt if bound else legacy)
 
@@ -105,6 +105,6 @@ async def test_accepted_tokens_without_an_audience_are_logged(client, config, ca
             )
 
     lines = [r.getMessage() for r in caplog.records if "MCP-TOKEN" in r.getMessage()]
-    assert response.status_code == 200
+    assert response.status_code == (200 if bound else 401)
     assert lines == ([] if bound else ["MCP-TOKEN no-audience user_id=1 client_id=None"])
     assert token not in caplog.text
