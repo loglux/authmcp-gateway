@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.99] - 2026-12-13
+
+### Changed
+- Protected resource metadata names the address the client uses (RFC 9728):
+  `.../mcp` and `.../mcp/{server}` each have their own document, and a 401
+  points to it. The root document still names the public URL. Tokens keep the
+  same audience, so existing sign-ins stay valid.
+
 ## [1.2.98] - 2026-12-13
 
 ### Security
