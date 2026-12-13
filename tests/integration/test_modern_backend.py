@@ -395,3 +395,13 @@ async def test_answers_of_the_wrong_shape_are_refused(app, backend, answers):
 
     assert response.json()["error"]["code"] == -32602
     assert backend.calls() == []
+
+
+@pytest.mark.asyncio
+async def test_missing_client_capability_is_a_400_for_a_modern_client(app, backend):
+    backend.call_error = (400, {"code": -32021, "message": "needs sampling"})
+
+    response = await _modern(app, "tools/call", {"name": "ask", "arguments": {}})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == -32021

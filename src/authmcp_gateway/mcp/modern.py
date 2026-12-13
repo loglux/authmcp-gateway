@@ -54,6 +54,7 @@ METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 HEADER_MISMATCH = -32020
+MISSING_CAPABILITY = -32021
 UNSUPPORTED_VERSION = -32022
 _LEGACY_RESOURCE_NOT_FOUND = -32002
 
@@ -268,6 +269,8 @@ def _modernise(
             error["data"] = {"uri": params.get("uri")}
         elif error.get("code") == METHOD_NOT_FOUND:
             status = 404
+        elif error.get("code") == MISSING_CAPABILITY:
+            status = 400
         return JSONResponse(payload, status_code=status)
 
     result = payload.get("result")

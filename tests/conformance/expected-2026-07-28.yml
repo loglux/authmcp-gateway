@@ -4,7 +4,6 @@ server:
   # Not served yet by the gateway. This is the work list for 2026-07-28
   # (run with the path switched on).
   - server-stateless:sep-2575-http-server-no-independent-requests-on-stream
-  - server-stateless:sep-2575-missing-capability-http-400
   - tasks-capability-negotiation:sep-2663-server-rejects-undeclared-client
   - tasks-dispatch-and-envelope:tasks-immediate-result-shortcut
   - tasks-dispatch-and-envelope:tasks-result-type-complete-on-non-task-responses
