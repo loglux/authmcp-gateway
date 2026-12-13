@@ -1,0 +1,27 @@
+# A second gateway for trying changes without touching production. Run it from
+# its own checkout (git worktree): it executes that checkout's ./src.
+#
+#   docker-compose -f docker-compose.test.yml up -d --build
+#
+# Needs .env.test (JWT_SECRET_KEY, MCP_PUBLIC_URL). Data lives in ./data.
+# Listens on localhost only; set TEST_BIND=0.0.0.0 to reach it from the LAN.
+services:
+  authmcp-gateway-test:
+    build: .
+    image: authmcp-gateway:test
+    container_name: authmcp-gateway-test
+    ports:
+      - "${TEST_BIND:-127.0.0.1}:${TEST_PORT:-9106}:8000"
+    env_file:
+      - .env.test
+    volumes:
+      - ./data:/app/data
+      - ./src:/app/src
+    restart: "no"
+
+# Joins production's Docker network: on this host a newly created network
+# cannot reach other machines on the LAN, where some backends live.
+networks:
+  default:
+    name: ${TEST_NETWORK:-authmcp-gateway_default}
+    external: true
