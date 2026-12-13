@@ -164,6 +164,7 @@
                                 ${fmt(c.last_seen_at)}
                                 ${c.last_seen_ip ? `<div class="text-[10px] text-gray-500">${esc(c.last_seen_ip)}</div>` : ''}
                                 ${c.last_seen_user_agent ? `<div class="text-[10px] text-gray-400 truncate max-w-[220px]">${esc(c.last_seen_user_agent)}</div>` : ''}
+                                ${c.last_seen_protocol ? `<div class="text-[10px] text-gray-500" title="MCP revision of the latest request">MCP ${esc(c.last_seen_protocol)}</div>` : ''}
                             </td>
                             <td class="px-6 py-4 text-xs text-gray-600">
                                 ${fmt(c.last_token_issued_at)}

@@ -44,6 +44,7 @@ from .store import (
     get_mcp_server,
     get_tool_mapping,
     list_mcp_servers,
+    set_server_protocol,
     update_server_health,
 )
 from .uri_template import uri_template_matches
@@ -568,6 +569,8 @@ class McpProxy:
             return caps
 
         try:
+            # The revision is agreed anew; initialize must not name the old one.
+            self.eras.set_version(server, None)
             data = await self._proxy_jsonrpc(
                 server,
                 "initialize",
@@ -579,6 +582,10 @@ class McpProxy:
             )
             caps = cast(Dict[str, Any], data.get("result", {}).get("capabilities", {}))
             self._capabilities_cache[server_id] = caps
+            version = data.get("result", {}).get("protocolVersion")
+            if isinstance(version, str):
+                self.eras.set_version(server, version)
+                set_server_protocol(self.db_path, server_id, version)
 
             # Send initialized notification (fire-and-forget)
             try:
@@ -1544,8 +1551,8 @@ class McpProxy:
         }
 
     def _get_auth_headers(self, server: Dict[str, Any]) -> Dict[str, str]:
-        """Get authentication headers for backend MCP server."""
-        return get_auth_headers(server)
+        """Get authentication headers, and the agreed revision, for a backend."""
+        return {**get_auth_headers(server), **self.eras.version_headers(server)}
 
 
 class ToolNotFoundError(Exception):

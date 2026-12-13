@@ -411,7 +411,7 @@ def update_server_health(
         status: Status ("online", "offline", "error")
         tools_count: Number of tools available
         error: Error message if any
-        protocol_version: MCP revision spoken to it, "legacy" for the handshake ones
+        protocol_version: MCP revision spoken to it, "legacy" if not yet agreed
     """
     fields: Dict[str, Any] = {
         "status": status,
@@ -425,6 +425,11 @@ def update_server_health(
         fields["protocol_version"] = protocol_version
 
     update_mcp_server(db_path, server_id, **fields)
+
+
+def set_server_protocol(db_path: str, server_id: int, protocol_version: str) -> None:
+    """Record the MCP revision agreed on with a backend."""
+    update_mcp_server(db_path, server_id, protocol_version=protocol_version)
 
 
 def delete_mcp_server(db_path: str, server_id: int) -> bool:

@@ -51,6 +51,8 @@ class JSONFormatter(logging.Formatter):
             log_data["error"] = record.error
         if hasattr(record, "suspicious"):
             log_data["suspicious"] = record.suspicious
+        if hasattr(record, "protocol_version"):
+            log_data["protocol_version"] = record.protocol_version
 
         return json.dumps(log_data)
 
@@ -179,6 +181,7 @@ def log_mcp_request_to_file(
     request_id: Optional[str] = None,
     path: Optional[str] = None,
     event_kind: Optional[str] = None,
+    protocol_version: Optional[str] = None,
 ):
     """Log MCP request to file.
 
@@ -221,5 +224,6 @@ def log_mcp_request_to_file(
             "request_id": request_id,
             "path": path,
             "event_kind": event_kind,
+            "protocol_version": protocol_version,
         },
     )

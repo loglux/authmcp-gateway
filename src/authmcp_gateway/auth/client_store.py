@@ -59,6 +59,7 @@ def _ensure_oauth_client_columns(conn: sqlite3.Connection) -> None:
         ("last_seen_at", "TIMESTAMP"),
         ("last_seen_ip", "TEXT"),
         ("last_seen_user_agent", "TEXT"),
+        ("last_seen_protocol", "TEXT"),
         ("last_token_issued_at", "TIMESTAMP"),
         ("last_token_expires_at", "TIMESTAMP"),
     ]:
@@ -294,6 +295,7 @@ def list_oauth_clients(db_path: str) -> list[Dict[str, Any]]:
                 last_seen_at,
                 last_seen_ip,
                 last_seen_user_agent,
+                last_seen_protocol,
                 last_token_issued_at,
                 last_token_expires_at,
                 created_at,

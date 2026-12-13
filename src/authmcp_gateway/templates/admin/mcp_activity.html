@@ -188,6 +188,9 @@
                                                 <span x-text="req.user_agent"></span>
                                             </span>
                                         </template>
+                                        <template x-if="req.protocol_version">
+                                            <span class="text-gray-400" x-text="'MCP ' + req.protocol_version"></span>
+                                        </template>
                                         <template x-if="req.ip_address">
                                             <span class="text-gray-400">
                                                 ip:

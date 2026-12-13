@@ -234,6 +234,7 @@ def init_database(db_path: str):
                 "request_id": "TEXT",
                 "path": "TEXT",
                 "event_kind": "TEXT",
+                "protocol_version": "TEXT",
             }
             for col, col_type in new_cols.items():
                 if col not in existing_cols:

@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.97] - 2026-12-13
+
+### Added
+- The admin shows which MCP revision is spoken: a line on each server card,
+  next to the client on the MCP Activity page, and the last revision of each
+  client on the OAuth Clients page. The request log records it too.
+
+### Changed
+- Backends that use the `initialize` handshake are offered 2025-11-25 (was
+  2025-03-26). Those that agree to 2025-06-18 or later get the
+  `MCP-Protocol-Version` header on the requests that follow, as the spec
+  requires.
+
 ## [1.2.96] - 2026-12-13
 
 MCP 2026-07-28 support, switched off by default: with the switch off, clients

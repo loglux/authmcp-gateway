@@ -17,8 +17,11 @@ from authmcp_gateway.utils import get_request_ip
 
 from ._exceptions import PROXY_DISCOVERY_DB_ERRORS
 from ._protocol import (
+    ASSUMED_PROTOCOL_VERSION,
     KNOWN_PROTOCOL_VERSIONS,
     LATEST_SERVED_PROTOCOL_VERSION,
+    LEGACY_PROTOCOL_VERSIONS,
+    MODERN_PROTOCOL_VERSIONS,
     SERVED_PROTOCOL_VERSIONS,
 )
 from .cancellation import CANCELLABLE_METHODS, CallRegistry, current_call
@@ -89,7 +92,11 @@ class McpHandler:
         if "method" not in data and ("result" in data or "error" in data):
             return Response(status_code=202)
 
-        if modern_enabled() and is_modern(request, data):
+        modern = modern_enabled() and is_modern(request, data)
+        request.state.mcp_protocol = (
+            MODERN_PROTOCOL_VERSIONS[-1] if modern else self._spoken_version(request, data)
+        )
+        if modern:
             return await serve(self, request, data, server_name)
 
         try:
@@ -800,6 +807,17 @@ class McpHandler:
             return offered
         return LATEST_SERVED_PROTOCOL_VERSION
 
+    @classmethod
+    def _spoken_version(cls, request: Request, data: Dict[str, Any]) -> Optional[str]:
+        """The handshake revision this request is served in; None if not served."""
+        if data.get("method") == "initialize":
+            params = data.get("params")
+            return cls._negotiate_version(params if isinstance(params, dict) else {})
+        header = request.headers.get("mcp-protocol-version")
+        if header is None:
+            return ASSUMED_PROTOCOL_VERSION
+        return header if header in LEGACY_PROTOCOL_VERSIONS else None
+
     @staticmethod
     def _public_fields(item: Dict[str, Any]) -> Dict[str, Any]:
         """Drop the gateway's own ``_server_*`` bookkeeping, keep spec fields.
@@ -842,6 +860,9 @@ class McpHandler:
                 ip_address=get_request_ip(request),
                 client_id=getattr(request.state, "client_id", None) if request else None,
                 user_agent=request.headers.get("user-agent") if request else None,
+                protocol_version=(
+                    getattr(request.state, "mcp_protocol", None) if request else None
+                ),
                 request_id=str(request_id) if request_id is not None else None,
                 path=request.url.path if request else None,
                 event_kind="work" if method == "tools/call" else "system",

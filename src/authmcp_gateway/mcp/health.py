@@ -16,7 +16,7 @@ from ._protocol import MCP_PROTOCOL_VERSION
 from .backend_protocol import LEGACY, MODERN, BackendEras, modern_request, probe
 from .modern import modern_enabled
 from .proxy import get_auth_headers, parse_sse_response
-from .store import list_mcp_servers, update_server_health
+from .store import list_mcp_servers, set_server_protocol, update_server_health
 
 logger = logging.getLogger(__name__)
 
@@ -315,6 +315,11 @@ class HealthChecker:
 
                 if era == MODERN:
                     self._capabilities[server_id] = self._eras.capabilities(server)
+                elif self._eras.version(server) is None and not self._session_ids.get(server_id):
+                    # A backend without sessions is never initialized otherwise.
+                    await self._initialize_session(
+                        client, server_url, headers, server_id, server_name
+                    )
 
                 # Update database
                 update_server_health(
@@ -322,7 +327,7 @@ class HealthChecker:
                     server_id,
                     status="online",
                     tools_count=tools_count,
-                    protocol_version=era,
+                    protocol_version=self._protocol_to_record(server, era),
                 )
 
                 result = {
@@ -396,6 +401,15 @@ class HealthChecker:
                 "checked_at": datetime.now(timezone.utc),
             }
 
+    def _protocol_to_record(self, server: Dict[str, Any], era: str) -> Optional[str]:
+        """What to store as the backend's revision; None keeps the stored one."""
+        if era == MODERN:
+            return MODERN
+        version = self._eras.version(server)
+        if version:
+            return version
+        return LEGACY if server.get("protocol_version") in (None, LEGACY, MODERN) else None
+
     async def _initialize_session(
         self,
         client: httpx.AsyncClient,
@@ -411,7 +425,11 @@ class HealthChecker:
         """
         try:
             # Remove stale session ID for the init request
-            init_headers = {k: v for k, v in headers.items() if k != "mcp-session-id"}
+            init_headers = {
+                k: v
+                for k, v in headers.items()
+                if k.lower() not in ("mcp-session-id", "mcp-protocol-version")
+            }
             resp = await client.post(
                 server_url,
                 json={
@@ -427,6 +445,14 @@ class HealthChecker:
                 headers=init_headers,
             )
             session_id = resp.headers.get("mcp-session-id", "")
+            server = {"id": server_id, "url": server_url}
+            version = self._agreed_version(resp)
+            self._eras.set_version(server, version)
+            if version:
+                set_server_protocol(self.db_path, server_id, version)
+                init_headers.update(self._eras.version_headers(server))
+            if not session_id:
+                self._record_capabilities(resp, server_id, server_name)
             if session_id:
                 # Capabilities first: once the session is visible to the proxy
                 # it will not initialize again to learn them.
@@ -458,6 +484,16 @@ class HealthChecker:
             logger.debug(f"Health check: initialize failed for {server_name}: {e}")
             return ""
 
+    @staticmethod
+    def _agreed_version(response: httpx.Response) -> Optional[str]:
+        """The revision an ``initialize`` response settled on."""
+        try:
+            result = parse_sse_response(response).get("result")
+        except ValueError:
+            return None
+        version = result.get("protocolVersion") if isinstance(result, dict) else None
+        return version if isinstance(version, str) else None
+
     def _record_capabilities(
         self, response: httpx.Response, server_id: int, server_name: str
     ) -> None:
@@ -472,8 +508,8 @@ class HealthChecker:
             self._capabilities[server_id] = capabilities
 
     def _get_auth_headers(self, server: Dict[str, Any]) -> Dict[str, str]:
-        """Get authentication headers for backend MCP server."""
-        return get_auth_headers(server)
+        """Get authentication headers, and the agreed revision, for a backend."""
+        return {**get_auth_headers(server), **self._eras.version_headers(server)}
 
 
 # Global health checker instance

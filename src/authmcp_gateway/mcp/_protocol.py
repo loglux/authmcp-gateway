@@ -8,9 +8,14 @@ only requires editing one place.
     from authmcp_gateway.mcp._protocol import MCP_PROTOCOL_VERSION
 """
 
-#: Streamable HTTP revision this gateway negotiates with backends.
-#: See https://modelcontextprotocol.io/specification/2025-03-26/basic/transports#session-management
-MCP_PROTOCOL_VERSION = "2025-03-26"
+#: Handshake revision this gateway offers to backends: the newest one, so a
+#: backend answers with the newest it supports.
+MCP_PROTOCOL_VERSION = "2025-11-25"
+
+#: From this revision on, requests after `initialize` name the agreed one in the
+#: `MCP-Protocol-Version` header. A request without it means the revision below.
+VERSION_HEADER_SINCE = "2025-06-18"
+ASSUMED_PROTOCOL_VERSION = "2025-03-26"
 
 #: Revisions the gateway answers `initialize` with, newest last. A client
 #: that offers one of these gets it back; any other offer gets the newest one

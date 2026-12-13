@@ -25,7 +25,7 @@ import httpx
 
 from authmcp_gateway import __version__
 
-from ._protocol import MODERN_PROTOCOL_VERSIONS
+from ._protocol import MODERN_PROTOCOL_VERSIONS, VERSION_HEADER_SINCE
 from .param_headers import encode
 
 LEGACY = "legacy"
@@ -66,6 +66,26 @@ class BackendEras:
 
     def __init__(self) -> None:
         self._known: Dict[int, Tuple[str, str, Dict[str, Any]]] = {}
+        # Kept apart from the era: a failed health check must not drop the
+        # revision a live session was opened with.
+        self._versions: Dict[int, Tuple[str, str]] = {}
+
+    def version(self, server: Dict[str, Any]) -> Optional[str]:
+        """The revision agreed on in this backend's last ``initialize``."""
+        entry = self._versions.get(server["id"])
+        return entry[1] if entry and entry[0] == server["url"] else None
+
+    def set_version(self, server: Dict[str, Any], version: Optional[str]) -> None:
+        if version is None:
+            self._versions.pop(server["id"], None)
+        else:
+            self._versions[server["id"]] = (server["url"], version)
+
+    def version_headers(self, server: Dict[str, Any]) -> Dict[str, str]:
+        version = self.version(server)
+        if version is None or version < VERSION_HEADER_SINCE:
+            return {}
+        return {"MCP-Protocol-Version": version}
 
     def get(self, server: Dict[str, Any]) -> Optional[str]:
         entry = self._known.get(server["id"])

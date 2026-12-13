@@ -89,6 +89,7 @@ def log_mcp_request(
     path: Optional[str] = None,
     event_kind: Optional[str] = None,
     is_suspicious: bool = False,
+    protocol_version: Optional[str] = None,
 ) -> None:
     """Log MCP request to file.
 
@@ -140,6 +141,13 @@ def log_mcp_request(
                     if row:
                         client_name = row[0]
 
+                if client_id and protocol_version:
+                    cursor.execute(
+                        "UPDATE oauth_clients SET last_seen_protocol = ? "
+                        "WHERE client_id = ? AND last_seen_protocol IS NOT ?",
+                        (protocol_version, client_id, protocol_version),
+                    )
+
                 # DB insert in same connection (if enabled)
                 if db_logging_enabled:
                     cursor.execute(
@@ -148,9 +156,9 @@ def log_mcp_request(
                             user_id, mcp_server_id, method, tool_name, success,
                             error_message, response_time_ms, ip_address, client_id,
                             client_name, user_agent, request_id, path, event_kind,
-                            is_suspicious
+                            is_suspicious, protocol_version
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             user_id,
@@ -168,6 +176,7 @@ def log_mcp_request(
                             path,
                             event_kind,
                             is_suspicious,
+                            protocol_version,
                         ),
                     )
 
@@ -191,6 +200,7 @@ def log_mcp_request(
             request_id=request_id,
             path=path,
             event_kind=event_kind,
+            protocol_version=protocol_version,
         )
 
         # Periodic DB size/row check (runs rarely, separate connection)
@@ -541,6 +551,7 @@ def get_mcp_requests(
                         r.request_id,
                         r.path,
                         r.event_kind,
+                        r.protocol_version,
                         r.is_suspicious,
                         r.timestamp
                     FROM mcp_requests r
@@ -602,6 +613,7 @@ def get_mcp_requests(
                     "path": row["path"],
                     "event_kind": row["event_kind"]
                     or ("work" if row["method"] == "tools/call" else "system"),
+                    "protocol_version": row["protocol_version"],
                     "is_suspicious": bool(row["is_suspicious"]),
                     "timestamp": row["timestamp"],
                 }
@@ -657,6 +669,7 @@ def get_mcp_requests(
                             "request_id": entry.get("request_id"),
                             "path": entry.get("path"),
                             "event_kind": entry_event_kind,
+                            "protocol_version": entry.get("protocol_version"),
                             "is_suspicious": entry.get("suspicious", False),
                             "timestamp": entry.get("timestamp"),
                         }
