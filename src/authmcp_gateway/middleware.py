@@ -292,9 +292,14 @@ class McpAuthMiddleware:
             await self.app(scope, receive, send)
             return
 
-        # Allow well-known and health endpoints
+        # Allow well-known and health endpoints. Discovery documents are also
+        # served under /mcp/; a client reads them before it can sign in.
         path = scope.get("path", "")
-        if path.startswith("/.well-known/") or path.startswith("/health"):
+        if (
+            path.startswith("/.well-known/")
+            or path.startswith("/health")
+            or (path.startswith("/mcp/") and "/.well-known/" in path)
+        ):
             await self.app(scope, receive, send)
             return
 
@@ -458,38 +463,21 @@ class McpAuthMiddleware:
                 resp = _unauthorized(self.mcp_public_url, self.oauth_scopes)
                 await resp(scope, receive, send)
                 return
-        else:
-            if method in {"tools/call"} and not token_payload and not trusted_ip:
-                logger.info("Unauthorized tools/call (missing or invalid token). id=%s", request_id)
-                self._log_security_event(
-                    get_request_ip(request),
-                    path,
-                    method,
-                    request_id,
-                    request.headers.get("user-agent"),
-                    auth_header,
-                )
-                resp = _unauthorized(self.mcp_public_url, self.oauth_scopes)
-                await resp(scope, receive, send)
-                return
-
-            if (
-                method not in {None, "initialize", "notifications/initialized"}
-                and not token_payload
-                and not trusted_ip
-            ):
-                logger.info("Unauthorized MCP call. method=%s id=%s", method, request_id)
-                self._log_security_event(
-                    get_request_ip(request),
-                    path,
-                    method,
-                    request_id,
-                    request.headers.get("user-agent"),
-                    auth_header,
-                )
-                resp = _unauthorized(self.mcp_public_url, self.oauth_scopes)
-                await resp(scope, receive, send)
-                return
+        elif not token_payload and not trusted_ip:
+            # From the first message, as on the gateway path: a client decides
+            # from the answer to `initialize` whether it has to sign in.
+            logger.info("Unauthorized MCP call. method=%s id=%s", method, request_id)
+            self._log_security_event(
+                get_request_ip(request),
+                path,
+                method,
+                request_id,
+                request.headers.get("user-agent"),
+                auth_header,
+            )
+            resp = _unauthorized(self.mcp_public_url, self.oauth_scopes)
+            await resp(scope, receive, send)
+            return
 
         # For non-tools/list requests, pass through directly
         if method != "tools/list":

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Per-server endpoints (`/mcp/<server>`) require authentication from the first
+  message, like `/mcp`. They used to answer `initialize` to anyone, which told
+  an anonymous caller which server names exist, and made clients that decide
+  from that answer whether to sign in (claude.ai) fail to connect. Clients that
+  send their token on `initialize`, or come from a trusted IP, see no change.
+
 ### Added
 - MCP 2026-07-28 for clients, off by default (`MCP_2026_07_28=true`, or
   `system.mcp_2026_enabled` in auth_settings.json): `server/discover`,
