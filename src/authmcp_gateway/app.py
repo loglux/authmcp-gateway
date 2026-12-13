@@ -232,7 +232,8 @@ def create_app(config=None):
         """
         body = {
             "resource": config.mcp_public_url,
-            "authorization_servers": [f"{config.mcp_public_url}/"],
+            # Must equal the `issuer` below character for character (RFC 8414 3.3).
+            "authorization_servers": [config.mcp_public_url],
             "scopes_supported": _sorted_scopes(extra_excluded={"offline_access"}),
         }
         return JSONResponse(body)

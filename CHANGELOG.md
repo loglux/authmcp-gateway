@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.92] - 2026-12-13
+
+### Fixed
+- OAuth login failed for clients that check the authorization server's issuer
+  strictly, including the official MCP Python SDK 2.x ("issuer mismatch"):
+  the protected resource metadata listed the authorization server as
+  `<public URL>/` while its metadata names itself `<public URL>`. The two are
+  now identical (RFC 8414 section 3.3). Existing tokens are unaffected; a
+  client may ask you to sign in once more.
+
 ## [1.2.91] - 2026-12-13
 
 ### Added

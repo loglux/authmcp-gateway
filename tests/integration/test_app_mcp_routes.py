@@ -68,3 +68,15 @@ async def test_old_sse_message_route_is_gone(client):
         )
 
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["", "/mcp", "/mcp/backend"])
+async def test_advertised_authorization_server_is_identical_to_its_issuer(client, path):
+    """RFC 8414 3.3: a client compares the two character by character, and the
+    official SDK refuses to log in over a single trailing slash."""
+    async with client:
+        resource = (await client.get(f"{path}/.well-known/oauth-protected-resource")).json()
+        server = (await client.get("/.well-known/oauth-authorization-server")).json()
+
+    assert resource["authorization_servers"] == [server["issuer"]]
