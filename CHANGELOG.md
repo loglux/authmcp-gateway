@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.95] - 2026-12-13
+
+### Security
+- Per-server endpoints (`/mcp/<server>`) require authentication from the first
+  message, like `/mcp`. They used to answer `initialize` to anyone, which told
+  an anonymous caller which server names exist, and made clients that decide
+  from that answer whether to sign in (claude.ai) fail to connect. Clients that
+  send their token on `initialize`, or come from a trusted IP, see no change.
+  Discovery documents (`.well-known`) stay open.
+
 ## [1.2.94] - 2026-12-13
 
 ### Fixed

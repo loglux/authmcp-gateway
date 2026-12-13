@@ -423,7 +423,7 @@ async def test_invalid_jwt_at_gateway_returns_401(auth_middleware):
 
 @pytest.mark.asyncio
 async def test_server_specific_tools_call_without_token_returns_401(auth_middleware):
-    """`tools/call` on `/mcp/<server>` requires a token even though `initialize` doesn't."""
+    """`tools/call` on `/mcp/<server>` requires a token."""
     middleware, inner = auth_middleware
     messages = await _drive(
         middleware,
@@ -442,14 +442,63 @@ async def test_server_specific_tools_call_without_token_returns_401(auth_middlew
 
 
 @pytest.mark.asyncio
-async def test_server_specific_initialize_without_token_passes_through(auth_middleware):
-    """`initialize` is allowed pre-auth on per-server endpoints (handshake)."""
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/mcp/.well-known/oauth-protected-resource",
+        "/mcp/github/.well-known/oauth-protected-resource",
+        "/mcp/github/.well-known/oauth-authorization-server",
+    ],
+)
+async def test_discovery_documents_under_mcp_stay_open(auth_middleware, path):
+    """A client reads them to find out where to sign in."""
     middleware, inner = auth_middleware
-    messages = await _drive(
+    messages = await _drive(middleware, _make_scope(path=path, method="GET"))
+    assert inner.called is True
+    assert _status_of(messages) == 200
+
+
+async def _handshake(middleware, method="initialize", **scope):
+    return await _drive(
         middleware,
-        _make_scope(path="/mcp/github"),
-        body=json.dumps({"jsonrpc": "2.0", "method": "initialize", "id": 1}).encode(),
+        _make_scope(path="/mcp/github", **scope),
+        body=json.dumps({"jsonrpc": "2.0", "method": method, "id": 1}).encode(),
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["initialize", "notifications/initialized"])
+async def test_server_specific_handshake_without_token_returns_401(auth_middleware, method):
+    """Same as `/mcp`: a client decides from the first answer whether to sign in."""
+    middleware, inner = auth_middleware
+    messages = await _handshake(middleware, method)
+    assert _status_of(messages) == 401
+    assert inner.called is False
+    headers = dict(messages[0]["headers"])
+    assert b"resource_metadata" in headers[b"www-authenticate"]
+
+
+@pytest.mark.asyncio
+async def test_server_specific_handshake_with_token_passes(auth_middleware, jwt_cfg):
+    middleware, inner = auth_middleware
+    token = _make_jwt(jwt_cfg)
+    messages = await _handshake(middleware, headers={"Authorization": f"Bearer {token}"})
+    assert inner.called is True
+    assert _status_of(messages) == 200
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trusted", [True, False], ids=["trusted-ip", "auth-off"])
+async def test_server_specific_handshake_where_no_token_is_needed(auth_middleware, trusted):
+    middleware, inner = auth_middleware
+    mw.set_middleware_config(
+        static_bearer_tokens=set(),
+        trusted_ips={"10.0.0.1"} if trusted else set(),
+        allowed_origins=set(),
+        auth_required=trusted,
+        streamable_path="/mcp",
+    )
+    messages = await _handshake(middleware, client_host="10.0.0.1")
     assert inner.called is True
     assert _status_of(messages) == 200
 
@@ -800,7 +849,7 @@ async def test_token_without_audience_is_still_accepted(auth_middleware, jwt_cfg
 @pytest.mark.parametrize(
     "body", [b'[{"jsonrpc":"2.0","id":1,"method":"ping"}]', b"42", b'"x"', b"null"]
 )
-async def test_non_object_json_body_does_not_crash_the_middleware(auth_middleware, body):
+async def test_non_object_json_body_does_not_crash_the_middleware(auth_middleware, jwt_cfg, body):
     """A batch array used to raise AttributeError (payload.get on a list) and
     reach the client as a bare 500 before the handler could answer."""
     middleware, inner = auth_middleware
@@ -809,6 +858,11 @@ async def test_non_object_json_body_does_not_crash_the_middleware(auth_middlewar
     assert _status_of(gateway) == 401
     assert inner.called is False
 
-    per_server = await _drive(middleware, _make_scope(path="/mcp/rag"), body=body)
+    token = _make_jwt(jwt_cfg)
+    per_server = await _drive(
+        middleware,
+        _make_scope(path="/mcp/rag", headers={"Authorization": f"Bearer {token}"}),
+        body=body,
+    )
     assert _status_of(per_server) == 200
     assert inner.called is True
