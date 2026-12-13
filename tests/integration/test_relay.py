@@ -1,5 +1,5 @@
 """What a backend says while a call is still running (progress, log messages)
-reaches the client as it happens.
+reaches the client as it happens, in either protocol era.
 """
 
 from __future__ import annotations
@@ -14,6 +14,8 @@ from authmcp_gateway.app import create_app
 from authmcp_gateway.config import AppConfig, AuthConfig, JWTConfig, RateLimitConfig
 from authmcp_gateway.mcp import store
 
+MODERN = "2026-07-28"
+META = "io.modelcontextprotocol/"
 TOKEN = "modern-test-static-token"
 BASE = "http://gateway.test"
 _RealClient = httpx.AsyncClient
@@ -27,6 +29,7 @@ class _Backend:
     """A backend that reports progress and logs while a tool runs."""
 
     def __init__(self):
+        self.modern = False
         self.release = asyncio.Event()
         self.release.set()
         self.closed = asyncio.Event()
@@ -43,7 +46,12 @@ class _Backend:
         if method.startswith("notifications/"):
             return httpx.Response(202)
         answer = {"jsonrpc": "2.0", "id": message["id"]}
-        if method == "initialize":
+        if method == "server/discover":
+            if not self.modern:
+                error = {"code": -32601, "message": "Method not found"}
+                return httpx.Response(200, json={**answer, "error": error})
+            result = {"supportedVersions": [MODERN], "capabilities": {"tools": {}}}
+        elif method == "initialize":
             result = {"capabilities": {"tools": {}}}
         elif method == "tools/list":
             result = {"tools": [{"name": "work", "inputSchema": {"type": "object"}}]}
@@ -84,6 +92,7 @@ def backend():
 
 @pytest.fixture
 def app(initialized_db, backend, monkeypatch):
+    monkeypatch.setenv("MCP_2026_07_28", "true")
     store.init_mcp_database(initialized_db)
     store.create_mcp_server(initialized_db, "backend", "http://backend.test/mcp")
     transport = httpx.MockTransport(backend.handle)
@@ -173,6 +182,14 @@ def _old(app, request_id=1, method="tools/call", accept=None, **meta):
     return _Exchange(app, body, {"accept": accept} if accept else {})
 
 
+def _new(app, **meta):
+    meta = {META + "protocolVersion": MODERN, META + "clientCapabilities": {}, **meta}
+    params = {"name": "work", "arguments": {}, "_meta": meta}
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
+    headers = {"MCP-Protocol-Version": MODERN, "Mcp-Method": "tools/call", "Mcp-Name": "work"}
+    return _Exchange(app, body, headers)
+
+
 def _methods(events):
     return [e.get("method", "result") for e in events]
 
@@ -228,8 +245,47 @@ async def test_client_that_cannot_read_a_stream_gets_plain_json(app, backend):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("backend_is_modern", [False, True], ids=["old", "new"])
+async def test_modern_client_gets_progress_but_no_unasked_logs(app, backend, backend_is_modern):
+    backend.modern = backend_is_modern
+
+    reply = await _new(app, progressToken=7).finish()
+
+    events = reply.events()
+    assert _methods(events) == ["notifications/progress", "result"]
+    assert events[0]["params"]["progressToken"] == 7
+    assert events[-1]["result"]["resultType"] == "complete"
+    assert META + "logLevel" not in backend.calls[0].get("_meta", {})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend_is_modern", [False, True], ids=["old", "new"])
+async def test_modern_client_gets_logs_at_the_level_it_asked_for(app, backend, backend_is_modern):
+    backend.modern = backend_is_modern
+
+    reply = await _new(app, **{META + "logLevel": "warning"}).finish()
+
+    logs = [e["params"]["data"] for e in reply.events() if e.get("method")]
+    assert logs == ["trouble"]
+    if backend_is_modern:
+        assert backend.calls[0]["_meta"][META + "logLevel"] == "warning"
+
+
+@pytest.mark.asyncio
+async def test_modern_client_leaving_mid_stream_stops_the_backend_call(app, backend):
+    backend.release.clear()
+    reply = _new(app, progressToken=7)
+    await reply.until("notifications/progress")
+
+    reply.disconnect.set()
+
+    await asyncio.wait_for(backend.closed.wait(), 10)
+    assert not backend.finished.is_set()
+
+
+@pytest.mark.asyncio
 async def test_old_client_leaving_mid_stream_does_not_cancel(app, backend):
-    """A dropped connection is not a cancellation."""
+    """Before 2026-07-28 a dropped connection is not a cancellation."""
     backend.release.clear()
     reply = _old(app, progressToken="mine")
     await reply.until("notifications/progress")

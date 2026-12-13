@@ -407,6 +407,11 @@
                                         <span class="px-2.5 py-1 text-xs font-bold rounded-full bg-cyan-600 text-white shadow-sm">
                                             ${server.tools_count || 0} tools
                                         </span>
+                                        ${server.protocol_version && server.protocol_version !== 'legacy' ? `
+                                            <span class="px-2.5 py-1 text-xs font-bold rounded-full bg-indigo-600 text-white shadow-sm" title="MCP revision spoken to this server">
+                                                MCP ${esc(server.protocol_version)}
+                                            </span>
+                                        ` : ''}
                                         ${server.token_status && server.token_status.status === 'warning' ? `
                                             <span class="px-2.5 py-1 text-xs font-bold rounded-full bg-yellow-500 text-white shadow-sm flex items-center gap-1" title="Expires: ${server.token_status.expires_at_formatted}">
                                                 <i data-lucide="clock" class="w-3 h-3"></i>

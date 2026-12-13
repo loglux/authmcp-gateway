@@ -7,7 +7,9 @@ SRC := src/authmcp_gateway
 TESTS := tests
 # Tests need the dev extras (the MCP SDK 2.x for tests/contract), which live in
 # the project venv; the system pytest may carry an older SDK and fail to collect.
-PYTEST := $(if $(wildcard venv/bin/pytest),venv/bin/pytest,pytest)
+# PYTHONPATH: the venv's editable install may point at another checkout (git
+# worktree), and the tests must run this checkout's code.
+PYTEST := PYTHONPATH=src $(if $(wildcard venv/bin/pytest),venv/bin/pytest,pytest)
 TESTS_UNIT := tests/unit
 TESTS_INTEGRATION := tests/integration
 CSS_IN := $(SRC)/static/input.css

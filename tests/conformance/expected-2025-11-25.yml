@@ -1,12 +1,12 @@
 # Checks that fail for MCP 2025-11-25 and why (`make conformance`). The run fails on
 # anything not listed here, and on a listed check that passes.
 server:
-  # Questions from a backend (sampling, elicitation) are not relayed to the
-  # client; progress and log notifications are.
-  - elicitation-sep1034-defaults:scenario-timeout
-  - elicitation-sep1330-enums:scenario-timeout
-  - tools-call-elicitation:scenario-timeout
-  - tools-call-sampling:scenario-timeout
+  # Questions from a backend (sampling, elicitation) are not relayed to clients
+  # of this protocol yet; progress and log notifications are.
+  - elicitation-sep1034-defaults:elicitation-sep1034-general
+  - elicitation-sep1330-enums:elicitation-sep1330-general
+  - tools-call-elicitation:tools-call-elicitation
+  - tools-call-sampling:tools-call-sampling
   # resources/subscribe and unsubscribe are not implemented.
   - resources-subscribe:resources-subscribe
   - resources-unsubscribe:resources-unsubscribe

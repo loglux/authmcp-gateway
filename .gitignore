@@ -179,3 +179,4 @@ scripts/trace_exec.sh
 
 # Cache of the official MCP conformance suite (make conformance)
 .conformance/
+.env.test

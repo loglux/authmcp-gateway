@@ -132,6 +132,13 @@ def init_mcp_database(db_path: str) -> None:
         except sqlite3.OperationalError:
             pass  # Column already exists
 
+        # Add protocol_version column if missing (migration for existing DBs)
+        try:
+            cursor.execute("ALTER TABLE mcp_servers ADD COLUMN protocol_version TEXT")
+            logger.info("Added protocol_version column to mcp_servers")
+        except sqlite3.OperationalError:
+            pass  # Column already exists
+
         # Create indexes for performance
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcp_servers_enabled ON mcp_servers(enabled)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcp_servers_status ON mcp_servers(status)")
@@ -345,6 +352,7 @@ def update_mcp_server(db_path: str, server_id: int, **fields) -> bool:
         "last_health_check",
         "last_error",
         "tools_count",
+        "protocol_version",
         "updated_at",
         "refresh_token_hash",
         "refresh_token_encrypted",
@@ -393,6 +401,7 @@ def update_server_health(
     status: str,
     tools_count: Optional[int] = None,
     error: Optional[str] = None,
+    protocol_version: Optional[str] = None,
 ):
     """Update server health status.
 
@@ -402,6 +411,7 @@ def update_server_health(
         status: Status ("online", "offline", "error")
         tools_count: Number of tools available
         error: Error message if any
+        protocol_version: MCP revision spoken to it, "legacy" for the handshake ones
     """
     fields: Dict[str, Any] = {
         "status": status,
@@ -411,6 +421,8 @@ def update_server_health(
 
     if tools_count is not None:
         fields["tools_count"] = tools_count
+    if protocol_version is not None:
+        fields["protocol_version"] = protocol_version
 
     update_mcp_server(db_path, server_id, **fields)
 

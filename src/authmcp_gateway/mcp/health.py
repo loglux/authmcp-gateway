@@ -13,6 +13,8 @@ from ._exceptions import (
     PROXY_TOKEN_REFRESH_ERRORS,
 )
 from ._protocol import MCP_PROTOCOL_VERSION
+from .backend_protocol import LEGACY, MODERN, BackendEras, modern_request, probe
+from .modern import modern_enabled
 from .proxy import get_auth_headers, parse_sse_response
 from .store import list_mcp_servers, update_server_health
 
@@ -30,6 +32,7 @@ class HealthChecker:
         shared_session_ids: Dict[int, str] | None = None,
         shared_recovery_locks: Dict[int, asyncio.Lock] | None = None,
         shared_capabilities: Dict[int, Dict[str, Any]] | None = None,
+        shared_eras: Optional[BackendEras] = None,
     ):
         """Initialize health checker.
 
@@ -60,6 +63,7 @@ class HealthChecker:
         self._capabilities: Dict[int, Dict[str, Any]] = (
             shared_capabilities if shared_capabilities is not None else {}
         )
+        self._eras = shared_eras if shared_eras is not None else BackendEras()
 
     def _get_recovery_lock(self, server_id: int) -> asyncio.Lock:
         lock = self._recovery_locks.get(server_id)
@@ -152,6 +156,7 @@ class HealthChecker:
         server_url = server["url"]
 
         start_time = datetime.now(timezone.utc)
+        era = LEGACY
 
         try:
             # Prepare auth headers
@@ -162,15 +167,24 @@ class HealthChecker:
 
             # Ping server with tools/list request
             async with httpx.AsyncClient(timeout=server_timeout) as client:
+                if modern_enabled():
+                    era = await probe(
+                        client, server, dict(headers), min(server_timeout, 5), self._eras
+                    )
+                params: Dict[str, Any] = {}
+                if era == MODERN:
+                    headers, params = modern_request(headers, "tools/list", {})
+                body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": params}
+
                 # Include mcp-session-id if we have one
-                session_id = self._session_ids.get(server_id)
+                session_id = None if era == MODERN else self._session_ids.get(server_id)
                 if session_id:
                     headers["mcp-session-id"] = session_id
 
                 try:
                     response = await client.post(
                         server_url,
-                        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+                        json=body,
                         headers=headers,
                     )
                 except httpx.TimeoutException:
@@ -194,12 +208,7 @@ class HealthChecker:
                                 headers["mcp-session-id"] = recovered_session
                                 response = await client.post(
                                     server_url,
-                                    json={
-                                        "jsonrpc": "2.0",
-                                        "id": 1,
-                                        "method": "tools/list",
-                                        "params": {},
-                                    },
+                                    json=body,
                                     headers=headers,
                                 )
                             else:
@@ -216,7 +225,9 @@ class HealthChecker:
                 #     a new session". Without a session header a 404 just means
                 #     "endpoint not found", so the header check keeps genuine
                 #     routing errors intact.
-                if response.status_code == 400:
+                if era == MODERN:
+                    needs_reinit = False  # no sessions there
+                elif response.status_code == 400:
                     body_text = response.text[:200] if response.text else ""
                     needs_reinit = "session" in body_text.lower()
                 else:
@@ -240,12 +251,7 @@ class HealthChecker:
                             headers["mcp-session-id"] = current_session
                             response = await client.post(
                                 server_url,
-                                json={
-                                    "jsonrpc": "2.0",
-                                    "id": 1,
-                                    "method": "tools/list",
-                                    "params": {},
-                                },
+                                json=body,
                                 headers=headers,
                             )
 
@@ -274,17 +280,14 @@ class HealthChecker:
                                 raise RuntimeError("server vanished mid-refresh")
                             server = refreshed
                             headers = self._get_auth_headers(server)
+                            if era == MODERN:
+                                headers, _ = modern_request(headers, "tools/list", {})
                             session_id = self._session_ids.get(server_id)
                             if session_id:
                                 headers["mcp-session-id"] = session_id
                             response = await client.post(
                                 server_url,
-                                json={
-                                    "jsonrpc": "2.0",
-                                    "id": 1,
-                                    "method": "tools/list",
-                                    "params": {},
-                                },
+                                json=body,
                                 headers=headers,
                             )
                             logger.info(
@@ -310,9 +313,16 @@ class HealthChecker:
                 if "result" in data and "tools" in data["result"]:
                     tools_count = len(data["result"]["tools"])
 
+                if era == MODERN:
+                    self._capabilities[server_id] = self._eras.capabilities(server)
+
                 # Update database
                 update_server_health(
-                    self.db_path, server_id, status="online", tools_count=tools_count
+                    self.db_path,
+                    server_id,
+                    status="online",
+                    tools_count=tools_count,
+                    protocol_version=era,
                 )
 
                 result = {
@@ -334,6 +344,7 @@ class HealthChecker:
 
         except httpx.TimeoutException:
             error_msg = f"Timeout after {server_timeout}s"
+            self._eras.forget(server_id)
             logger.warning(f"Health check: {server_name} - {error_msg}")
 
             update_server_health(self.db_path, server_id, status="offline", error=error_msg)
@@ -350,6 +361,7 @@ class HealthChecker:
 
         except httpx.HTTPStatusError as e:
             error_msg = f"HTTP {e.response.status_code}: {e.response.text[:100]}"
+            self._eras.forget(server_id)
             logger.warning(f"Health check: {server_name} - {error_msg}")
 
             update_server_health(self.db_path, server_id, status="error", error=error_msg)
@@ -489,6 +501,7 @@ def initialize_health_checker(
     shared_session_ids: Dict[int, str] | None = None,
     shared_recovery_locks: Dict[int, asyncio.Lock] | None = None,
     shared_capabilities: Dict[int, Dict[str, Any]] | None = None,
+    shared_eras: Optional[BackendEras] = None,
 ) -> HealthChecker:
     """Initialize global health checker.
 
@@ -511,5 +524,6 @@ def initialize_health_checker(
         shared_session_ids=shared_session_ids,
         shared_recovery_locks=shared_recovery_locks,
         shared_capabilities=shared_capabilities,
+        shared_eras=shared_eras,
     )
     return _health_checker
