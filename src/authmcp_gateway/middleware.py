@@ -3,7 +3,7 @@
 import json
 import logging
 import sqlite3
-from typing import Any, Optional, Set
+from typing import Any, List, Optional, Set
 from urllib.parse import urlsplit
 
 import jwt
@@ -139,6 +139,26 @@ def _unauthorized(mcp_public_url: str, scopes: Optional[str] = None) -> Response
     )
 
 
+def _client_label(info: Any) -> Optional[str]:
+    """``name/version`` from clientInfo, bounded."""
+    if not isinstance(info, dict) or not isinstance(info.get("name"), str):
+        return None
+    return f"{info['name'][:60]}/{str(info.get('version', ''))[:20]}"
+
+
+def _capability_names(capabilities: Any) -> Optional[List[str]]:
+    """Declared capabilities as ``name`` or ``name.option``, bounded."""
+    if not isinstance(capabilities, dict):
+        return None
+    names: List[str] = []
+    for name, options in capabilities.items():
+        if isinstance(options, dict) and options:
+            names.extend(f"{str(name)[:40]}.{str(option)[:40]}" for option in options)
+        else:
+            names.append(str(name)[:40])
+    return sorted(names)[:12]
+
+
 def _log_protocol_signals(request: Request, path: str, method: Any, payload: Any) -> None:
     """Log which protocol-version signals an MCP client sent.
 
@@ -152,15 +172,23 @@ def _log_protocol_signals(request: Request, path: str, method: Any, payload: Any
     meta = params.get("_meta")
     meta_keys = sorted(str(k) for k in meta)[:10] if isinstance(meta, dict) else []
     user_agent = (request.headers.get("user-agent") or "")[:120]
+    # Older clients introduce themselves on initialize, newer ones in _meta.
+    stated = meta if isinstance(meta, dict) else {}
+    client_info = params.get("clientInfo", stated.get("io.modelcontextprotocol/clientInfo"))
+    capabilities = params.get(
+        "capabilities", stated.get("io.modelcontextprotocol/clientCapabilities")
+    )
     logger.info(
         "MCP-PROTO path=%s method=%s proto_header=%r init_version=%r meta_keys=%s "
-        "session_header=%s ua=%r",
+        "session_header=%s client=%r capabilities=%s ua=%r",
         path,
         method,
         request.headers.get("mcp-protocol-version"),
         params.get("protocolVersion"),
         meta_keys,
         "mcp-session-id" in request.headers,
+        _client_label(client_info),
+        _capability_names(capabilities),
         user_agent,
     )
 
