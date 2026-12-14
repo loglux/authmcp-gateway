@@ -7,7 +7,7 @@ import json
 import logging
 import sqlite3
 import time
-from typing import Any, Dict, Optional, Union, cast
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Union, cast
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -333,51 +333,26 @@ class McpHandler:
         request: Optional[Request] = None,
     ) -> JSONResponse:
         """Handle tools/list request."""
-        start_time = time.time()
 
-        try:
-            tools = await self.proxy.list_tools(user_id=user_id, server_name=server_name)
+        def describe(tool: Dict[str, Any]) -> Dict[str, Any]:
+            described = {
+                "name": tool.get("name"),
+                "description": tool.get("description"),
+                "inputSchema": tool.get("inputSchema", {}),
+            }
+            for key, value in self._public_fields(tool).items():
+                if key not in described and not (key == "annotations" and not value):
+                    described[key] = value
+            return described
 
-            formatted_tools = []
-            for tool in tools:
-                formatted_tool = {
-                    "name": tool.get("name"),
-                    "description": tool.get("description"),
-                    "inputSchema": tool.get("inputSchema", {}),
-                }
-                for key, value in self._public_fields(tool).items():
-                    if key in formatted_tool:
-                        continue
-                    if key == "annotations" and not value:
-                        continue
-                    formatted_tool[key] = value
-                formatted_tools.append(formatted_tool)
-
-            logger.info(f"Returning {len(formatted_tools)} tools")
-            self._log_mcp(
-                method="tools/list",
-                user_id=user_id,
-                success=True,
-                response_time_ms=self._elapsed(start_time),
-                request_id=jsonrpc_id,
-                request=request,
-            )
-            return JSONResponse(
-                {"jsonrpc": "2.0", "id": jsonrpc_id, "result": {"tools": formatted_tools}}
-            )
-
-        except Exception as e:  # noqa: BLE001 — per-method JSON-RPC last-resort backstop
-            logger.exception(f"Error in tools/list: {e}")
-            self._log_mcp(
-                method="tools/list",
-                user_id=user_id,
-                success=False,
-                error_message=str(e),
-                response_time_ms=self._elapsed(start_time),
-                request_id=jsonrpc_id,
-                request=request,
-            )
-            return self._error_response(jsonrpc_id, -32603, str(e))
+        record = self._recorder("tools/list", jsonrpc_id, user_id, request)
+        return await self._answer_list(
+            "tools",
+            lambda: self.proxy.list_tools(user_id=user_id, server_name=server_name),
+            record,
+            jsonrpc_id,
+            describe,
+        )
 
     async def _handle_tool_call(
         self,
@@ -399,7 +374,7 @@ class McpHandler:
             return self._error_response(jsonrpc_id, -32602, "Missing required parameter: name")
 
         logger.info(f"Calling tool: {tool_name} (server: {server_name or 'any'})")
-        start_time = time.time()
+        record = self._recorder("tools/call", jsonrpc_id, user_id, request, tool_name)
 
         try:
             result, server = await self.proxy.call_tool(
@@ -408,76 +383,21 @@ class McpHandler:
                 user_id=user_id,
                 server_name=server_name,
             )
-            server_id = server.get("id") if server else None
-
-            if "result" in result:
-                self._log_mcp(
-                    method="tools/call",
-                    tool_name=tool_name,
-                    user_id=user_id,
-                    mcp_server_id=server_id,
-                    success=True,
-                    response_time_ms=self._elapsed(start_time),
-                    request_id=jsonrpc_id,
-                    request=request,
-                )
-                return JSONResponse(
-                    {"jsonrpc": "2.0", "id": jsonrpc_id, "result": result["result"]}
-                )
-            elif "error" in result:
-                error_msg = str(result.get("error"))
-                self._log_mcp(
-                    method="tools/call",
-                    tool_name=tool_name,
-                    user_id=user_id,
-                    mcp_server_id=server_id,
-                    success=False,
-                    error_message=error_msg,
-                    response_time_ms=self._elapsed(start_time),
-                    request_id=jsonrpc_id,
-                    request=request,
-                )
-                return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "error": result["error"]})
-            else:
-                error_msg = "Invalid response from backend server"
-                self._log_mcp(
-                    method="tools/call",
-                    tool_name=tool_name,
-                    user_id=user_id,
-                    mcp_server_id=server_id,
-                    success=False,
-                    error_message=error_msg,
-                    response_time_ms=self._elapsed(start_time),
-                    request_id=jsonrpc_id,
-                    request=request,
-                )
-                return self._error_response(jsonrpc_id, -32603, error_msg)
-
+            return self._relayed(
+                result, server, record, jsonrpc_id, "Invalid response from backend server"
+            )
         except ToolNotFoundError as e:
             logger.warning(f"Tool not found: {tool_name}")
-            self._log_mcp(
-                method="tools/call",
-                tool_name=tool_name,
-                user_id=user_id,
-                success=False,
-                error_message=str(e),
-                response_time_ms=self._elapsed(start_time),
-                request_id=jsonrpc_id,
-                request=request,
-            )
-            return self._error_response(jsonrpc_id, -32601 if direct_call else -32602, str(e))
-
+            return self._failed(record, jsonrpc_id, -32601 if direct_call else -32602, e)
         except PermissionError as e:
             logger.warning(f"Permission denied: {e}")
-            return self._error_response(jsonrpc_id, -32000, str(e))
-
+            return self._failed(record, jsonrpc_id, -32000, e)
         except ValueError as e:
             logger.warning(f"Invalid params: {e}")
-            return self._error_response(jsonrpc_id, -32602, str(e))
-
+            return self._failed(record, jsonrpc_id, -32602, e)
         except Exception as e:  # noqa: BLE001 — per-method JSON-RPC last-resort backstop
             logger.exception(f"Error calling tool '{tool_name}': {e}")
-            return self._error_response(jsonrpc_id, -32603, str(e))
+            return self._failed(record, jsonrpc_id, -32603, e)
 
     # ========================================================================
     # RESOURCES
@@ -491,40 +411,13 @@ class McpHandler:
         request: Optional[Request] = None,
     ) -> JSONResponse:
         """Handle resources/list request."""
-        start_time = time.time()
-
-        try:
-            resources = await self.proxy.list_resources(user_id=user_id, server_name=server_name)
-
-            # Strip internal metadata before returning
-            formatted = []
-            for r in resources:
-                item = self._public_fields(r)
-                formatted.append(item)
-
-            logger.info(f"Returning {len(formatted)} resources")
-            self._log_mcp(
-                method="resources/list",
-                user_id=user_id,
-                success=True,
-                response_time_ms=self._elapsed(start_time),
-                request=request,
-            )
-            return JSONResponse(
-                {"jsonrpc": "2.0", "id": jsonrpc_id, "result": {"resources": formatted}}
-            )
-
-        except Exception as e:  # noqa: BLE001 — per-method JSON-RPC last-resort backstop
-            logger.exception(f"Error in resources/list: {e}")
-            self._log_mcp(
-                method="resources/list",
-                user_id=user_id,
-                success=False,
-                error_message=str(e),
-                response_time_ms=self._elapsed(start_time),
-                request=request,
-            )
-            return self._error_response(jsonrpc_id, -32603, str(e))
+        record = self._recorder("resources/list", jsonrpc_id, user_id, request)
+        return await self._answer_list(
+            "resources",
+            lambda: self.proxy.list_resources(user_id=user_id, server_name=server_name),
+            record,
+            jsonrpc_id,
+        )
 
     async def _handle_resource_read(
         self,
@@ -539,56 +432,21 @@ class McpHandler:
         if not uri:
             return self._error_response(jsonrpc_id, -32602, "Missing required parameter: uri")
 
-        start_time = time.time()
+        record = self._recorder("resources/read", jsonrpc_id, user_id, request)
 
         try:
             data, server = await self.proxy.read_resource(
                 uri=uri, user_id=user_id, server_name=server_name
             )
-            server_id = server.get("id") if server else None
-
-            if "result" in data:
-                self._log_mcp(
-                    method="resources/read",
-                    user_id=user_id,
-                    mcp_server_id=server_id,
-                    success=True,
-                    response_time_ms=self._elapsed(start_time),
-                    request=request,
-                )
-                return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "result": data["result"]})
-            elif "error" in data:
-                self._log_mcp(
-                    method="resources/read",
-                    user_id=user_id,
-                    mcp_server_id=server_id,
-                    success=False,
-                    error_message=str(data["error"]),
-                    response_time_ms=self._elapsed(start_time),
-                    request=request,
-                )
-                return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "error": data["error"]})
-            else:
-                return self._error_response(jsonrpc_id, -32603, "Invalid backend response")
-
+            return self._relayed(data, server, record, jsonrpc_id)
         except ResourceNotFoundError as e:
             logger.warning(f"Resource not found: {uri}")
-            self._log_mcp(
-                method="resources/read",
-                user_id=user_id,
-                success=False,
-                error_message=str(e),
-                response_time_ms=self._elapsed(start_time),
-                request=request,
-            )
-            return self._error_response(jsonrpc_id, -32002, str(e))
-
+            return self._failed(record, jsonrpc_id, -32002, e)
         except PermissionError as e:
-            return self._error_response(jsonrpc_id, -32000, str(e))
-
+            return self._failed(record, jsonrpc_id, -32000, e)
         except Exception as e:  # noqa: BLE001 — per-method JSON-RPC last-resort backstop
             logger.exception(f"Error reading resource '{uri}': {e}")
-            return self._error_response(jsonrpc_id, -32603, str(e))
+            return self._failed(record, jsonrpc_id, -32603, e)
 
     async def _handle_resource_templates_list(
         self,
@@ -598,36 +456,13 @@ class McpHandler:
         request: Optional[Request] = None,
     ) -> JSONResponse:
         """Handle resources/templates/list request."""
-        start_time = time.time()
-
-        try:
-            templates = await self.proxy.list_resource_templates(
-                user_id=user_id, server_name=server_name
-            )
-
-            formatted = []
-            for t in templates:
-                item = self._public_fields(t)
-                formatted.append(item)
-
-            self._log_mcp(
-                method="resources/templates/list",
-                user_id=user_id,
-                success=True,
-                response_time_ms=self._elapsed(start_time),
-                request=request,
-            )
-            return JSONResponse(
-                {
-                    "jsonrpc": "2.0",
-                    "id": jsonrpc_id,
-                    "result": {"resourceTemplates": formatted},
-                }
-            )
-
-        except Exception as e:  # noqa: BLE001 — per-method JSON-RPC last-resort backstop
-            logger.exception(f"Error in resources/templates/list: {e}")
-            return self._error_response(jsonrpc_id, -32603, str(e))
+        record = self._recorder("resources/templates/list", jsonrpc_id, user_id, request)
+        return await self._answer_list(
+            "resourceTemplates",
+            lambda: self.proxy.list_resource_templates(user_id=user_id, server_name=server_name),
+            record,
+            jsonrpc_id,
+        )
 
     # ========================================================================
     # PROMPTS
@@ -641,39 +476,13 @@ class McpHandler:
         request: Optional[Request] = None,
     ) -> JSONResponse:
         """Handle prompts/list request."""
-        start_time = time.time()
-
-        try:
-            prompts = await self.proxy.list_prompts(user_id=user_id, server_name=server_name)
-
-            formatted = []
-            for p in prompts:
-                item = self._public_fields(p)
-                formatted.append(item)
-
-            logger.info(f"Returning {len(formatted)} prompts")
-            self._log_mcp(
-                method="prompts/list",
-                user_id=user_id,
-                success=True,
-                response_time_ms=self._elapsed(start_time),
-                request=request,
-            )
-            return JSONResponse(
-                {"jsonrpc": "2.0", "id": jsonrpc_id, "result": {"prompts": formatted}}
-            )
-
-        except Exception as e:  # noqa: BLE001 — per-method JSON-RPC last-resort backstop
-            logger.exception(f"Error in prompts/list: {e}")
-            self._log_mcp(
-                method="prompts/list",
-                user_id=user_id,
-                success=False,
-                error_message=str(e),
-                response_time_ms=self._elapsed(start_time),
-                request=request,
-            )
-            return self._error_response(jsonrpc_id, -32603, str(e))
+        record = self._recorder("prompts/list", jsonrpc_id, user_id, request)
+        return await self._answer_list(
+            "prompts",
+            lambda: self.proxy.list_prompts(user_id=user_id, server_name=server_name),
+            record,
+            jsonrpc_id,
+        )
 
     async def _handle_prompt_get(
         self,
@@ -688,57 +497,24 @@ class McpHandler:
         if not name:
             return self._error_response(jsonrpc_id, -32602, "Missing required parameter: name")
 
-        arguments = params.get("arguments")
-        start_time = time.time()
+        record = self._recorder("prompts/get", jsonrpc_id, user_id, request)
 
         try:
             data, server = await self.proxy.get_prompt(
-                name=name, arguments=arguments, user_id=user_id, server_name=server_name
+                name=name,
+                arguments=params.get("arguments"),
+                user_id=user_id,
+                server_name=server_name,
             )
-            server_id = server.get("id") if server else None
-
-            if "result" in data:
-                self._log_mcp(
-                    method="prompts/get",
-                    user_id=user_id,
-                    mcp_server_id=server_id,
-                    success=True,
-                    response_time_ms=self._elapsed(start_time),
-                    request=request,
-                )
-                return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "result": data["result"]})
-            elif "error" in data:
-                self._log_mcp(
-                    method="prompts/get",
-                    user_id=user_id,
-                    mcp_server_id=server_id,
-                    success=False,
-                    error_message=str(data["error"]),
-                    response_time_ms=self._elapsed(start_time),
-                    request=request,
-                )
-                return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "error": data["error"]})
-            else:
-                return self._error_response(jsonrpc_id, -32603, "Invalid backend response")
-
+            return self._relayed(data, server, record, jsonrpc_id)
         except PromptNotFoundError as e:
             logger.warning(f"Prompt not found: {name}")
-            self._log_mcp(
-                method="prompts/get",
-                user_id=user_id,
-                success=False,
-                error_message=str(e),
-                response_time_ms=self._elapsed(start_time),
-                request=request,
-            )
-            return self._error_response(jsonrpc_id, -32602, str(e))
-
+            return self._failed(record, jsonrpc_id, -32602, e)
         except PermissionError as e:
-            return self._error_response(jsonrpc_id, -32000, str(e))
-
+            return self._failed(record, jsonrpc_id, -32000, e)
         except Exception as e:  # noqa: BLE001 — per-method JSON-RPC last-resort backstop
             logger.exception(f"Error getting prompt '{name}': {e}")
-            return self._error_response(jsonrpc_id, -32603, str(e))
+            return self._failed(record, jsonrpc_id, -32603, e)
 
     # ========================================================================
     # COMPLETION
@@ -760,7 +536,7 @@ class McpHandler:
                 jsonrpc_id, -32602, "Missing required parameters: ref, argument"
             )
 
-        start_time = time.time()
+        record = self._recorder("completion/complete", jsonrpc_id, user_id, request)
 
         try:
             context = params.get("context")
@@ -771,29 +547,12 @@ class McpHandler:
                 server_name=server_name,
                 context=context if isinstance(context, dict) else None,
             )
-            server_id = server.get("id") if server else None
-
-            if "result" in data:
-                self._log_mcp(
-                    method="completion/complete",
-                    user_id=user_id,
-                    mcp_server_id=server_id,
-                    success=True,
-                    response_time_ms=self._elapsed(start_time),
-                    request=request,
-                )
-                return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "result": data["result"]})
-            elif "error" in data:
-                return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "error": data["error"]})
-            else:
-                return self._error_response(jsonrpc_id, -32603, "Invalid backend response")
-
+            return self._relayed(data, server, record, jsonrpc_id)
         except (ResourceNotFoundError, PromptNotFoundError) as e:
-            return self._error_response(jsonrpc_id, -32602, str(e))
-
+            return self._failed(record, jsonrpc_id, -32602, e)
         except Exception as e:  # noqa: BLE001 — per-method JSON-RPC last-resort backstop
             logger.exception(f"Error in completion/complete: {e}")
-            return self._error_response(jsonrpc_id, -32603, str(e))
+            return self._failed(record, jsonrpc_id, -32603, e)
 
     # ========================================================================
     # HELPERS
@@ -826,6 +585,83 @@ class McpHandler:
         through; any other underscore-prefixed key is internal.
         """
         return {k: v for k, v in item.items() if not k.startswith("_") or k == "_meta"}
+
+    def _recorder(
+        self,
+        method: str,
+        jsonrpc_id: Any,
+        user_id: Optional[int],
+        request: Optional[Request],
+        tool_name: Optional[str] = None,
+    ) -> Callable[..., None]:
+        """A function that writes how this request ended to the activity log.
+
+        Timing starts here. Call it without arguments for success, with the error
+        text for a failure; ``server_id`` names the backend that answered.
+        """
+        start_time = time.time()
+
+        def record(error: Optional[str] = None, server_id: Optional[int] = None) -> None:
+            self._log_mcp(
+                method=method,
+                tool_name=tool_name,
+                user_id=user_id,
+                mcp_server_id=server_id,
+                success=error is None,
+                error_message=error,
+                response_time_ms=self._elapsed(start_time),
+                request_id=jsonrpc_id,
+                request=request,
+            )
+
+        return record
+
+    @staticmethod
+    def _result(jsonrpc_id: Any, result: Any) -> JSONResponse:
+        return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "result": result})
+
+    def _failed(
+        self, record: Callable[..., None], jsonrpc_id: Any, code: int, error: Exception
+    ) -> JSONResponse:
+        record(str(error))
+        return self._error_response(jsonrpc_id, code, str(error))
+
+    async def _answer_list(
+        self,
+        key: str,
+        fetch: Callable[[], Awaitable[List[Dict[str, Any]]]],
+        record: Callable[..., None],
+        jsonrpc_id: Any,
+        present: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None,
+    ) -> JSONResponse:
+        """Answer a */list request with what the backends offer."""
+        try:
+            items = [(present or self._public_fields)(item) for item in await fetch()]
+            logger.info(f"Returning {len(items)} {key}")
+            record()
+            return self._result(jsonrpc_id, {key: items})
+        except Exception as e:  # noqa: BLE001 — per-method JSON-RPC last-resort backstop
+            logger.exception(f"Error listing {key}: {e}")
+            return self._failed(record, jsonrpc_id, -32603, e)
+
+    def _relayed(
+        self,
+        data: Dict[str, Any],
+        server: Optional[Dict[str, Any]],
+        record: Callable[..., None],
+        jsonrpc_id: Any,
+        invalid: str = "Invalid backend response",
+    ) -> JSONResponse:
+        """Pass a backend's answer, its result or its error, on to the client."""
+        server_id = server.get("id") if server else None
+        if "result" in data:
+            record(server_id=server_id)
+            return self._result(jsonrpc_id, data["result"])
+        if "error" in data:
+            record(str(data["error"]), server_id)
+            return JSONResponse({"jsonrpc": "2.0", "id": jsonrpc_id, "error": data["error"]})
+        record(invalid, server_id)
+        return self._error_response(jsonrpc_id, -32603, invalid)
 
     @staticmethod
     def _elapsed(start_time: float) -> int:
