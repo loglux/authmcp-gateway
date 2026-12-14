@@ -22,11 +22,24 @@ from .user_store import log_auth_event
 logger = logging.getLogger(__name__)
 
 
+_RFC_ERRORS = {
+    "INVALID_REDIRECT_URI": "invalid_redirect_uri",
+    "INVALID_TOKEN": "invalid_token",
+    "MISSING_TOKEN": "invalid_token",
+    "DCR_DISABLED": "access_denied",
+}
+
+
 def _error_response(
     status_code: int, detail: str, error_code: Optional[str] = None
 ) -> JSONResponse:
     error = ErrorResponse(detail=detail, error_code=error_code)
-    return JSONResponse(status_code=status_code, content=error.model_dump())
+    # RFC 7591 3.2.2 names the fields `error` and `error_description`; `detail`
+    # and `error_code` stay for callers that already read them.
+    content = error.model_dump()
+    content["error"] = _RFC_ERRORS.get(error_code or "", "invalid_client_metadata")
+    content["error_description"] = detail
+    return JSONResponse(status_code=status_code, content=content)
 
 
 def _get_client_ip(request: Request) -> Optional[str]:

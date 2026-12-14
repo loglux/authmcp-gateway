@@ -63,25 +63,50 @@ def _patch_cimd_pass(monkeypatch):
     monkeypatch.setattr(ae, "fetch_client_metadata", _stub)
 
 
-def test_authorize_rejects_missing_code_challenge(db_path):
+def _error_from_redirect(client, params) -> dict:
+    """OAuth 2.1 4.1.2.1: once client and redirect_uri are good, errors go back
+    to the client."""
+    from urllib.parse import parse_qs, urlparse
+
+    response = client.get("/authorize", params=params, follow_redirects=False)
+    assert response.status_code == 302
+    location = response.headers["location"]
+    assert location.startswith(params["redirect_uri"] + "?")
+    query = {k: v[0] for k, v in parse_qs(urlparse(location).query).items()}
+    assert query["state"] == params["state"]
+    assert query["iss"] == "http://localhost:8000"
+    assert "code" not in query
+    return query
+
+
+def test_authorize_rejects_missing_code_challenge(db_path, monkeypatch):
     """OAuth 2.1: /authorize must reject requests without code_challenge."""
+    _patch_cimd_pass(monkeypatch)
     with _create_test_client(db_path) as client:
-        params = _base_params()
-        # No code_challenge in params
-        response = client.get("/authorize", params=params)
-        assert response.status_code == 400
-        assert "code_challenge" in response.text.lower() or "pkce" in response.text.lower()
+        error = _error_from_redirect(client, _base_params())
+    assert error["error"] == "invalid_request"
+    assert "code_challenge" in error["error_description"]
 
 
-def test_authorize_rejects_plain_method(db_path):
+def test_authorize_rejects_plain_method(db_path, monkeypatch):
     """RFC 7636 §4.2: /authorize must reject code_challenge_method=plain."""
+    _patch_cimd_pass(monkeypatch)
     with _create_test_client(db_path) as client:
         params = _base_params()
         params["code_challenge"] = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
         params["code_challenge_method"] = "plain"
-        response = client.get("/authorize", params=params)
-        assert response.status_code == 400
-        assert "s256" in response.text.lower() or "plain" in response.text.lower()
+        error = _error_from_redirect(client, params)
+    assert error["error"] == "invalid_request"
+    assert "S256" in error["error_description"]
+
+
+def test_authorize_reports_an_unsupported_response_type(db_path, monkeypatch):
+    _patch_cimd_pass(monkeypatch)
+    with _create_test_client(db_path) as client:
+        params = _base_params()
+        params["response_type"] = "token"
+        error = _error_from_redirect(client, params)
+    assert error["error"] == "unsupported_response_type"
 
 
 def test_authorize_accepts_s256_challenge(db_path, monkeypatch):
@@ -106,24 +131,24 @@ def _params_with_pkce() -> dict:
     return p
 
 
-def test_authorize_rejects_unknown_scope(db_path):
+def test_authorize_rejects_unknown_scope(db_path, monkeypatch):
     """OAuth 2.1: /authorize must reject scopes not in the server allowlist."""
+    _patch_cimd_pass(monkeypatch)
     with _create_test_client(db_path) as client:
         params = _params_with_pkce()
         params["scope"] = "admin:everything"
-        response = client.get("/authorize", params=params)
-        assert response.status_code == 400
-        assert "scope" in response.text.lower()
+        error = _error_from_redirect(client, params)
+    assert error["error"] == "invalid_scope"
 
 
-def test_authorize_rejects_partially_unknown_scope(db_path):
+def test_authorize_rejects_partially_unknown_scope(db_path, monkeypatch):
     """A request mixing valid and unknown scopes must be rejected entirely."""
+    _patch_cimd_pass(monkeypatch)
     with _create_test_client(db_path) as client:
         params = _params_with_pkce()
         params["scope"] = "openid admin:everything"
-        response = client.get("/authorize", params=params)
-        assert response.status_code == 400
-        assert "scope" in response.text.lower()
+        error = _error_from_redirect(client, params)
+    assert error["error"] == "invalid_scope"
 
 
 def test_authorize_accepts_subset_of_default_scopes(db_path, monkeypatch):

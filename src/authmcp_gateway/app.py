@@ -738,7 +738,7 @@ def create_app(config=None):
         jwt_config=config.jwt,
         auth_db_path=config.auth.sqlite_path,
         mcp_public_url=config.mcp_public_url,
-        oauth_scopes="openid profile email",
+        oauth_scopes=" ".join(_sorted_scopes(extra_excluded={"offline_access"})),
     )
     app.add_middleware(AdminAuthMiddleware, config=config)
     app.add_middleware(McpAwareGZipMiddleware, minimum_size=1000)

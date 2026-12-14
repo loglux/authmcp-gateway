@@ -5,7 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.3.3] - 2026-12-13
+## [1.3.4] - 2026-12-14
+
+### Changed
+- `/authorize` sends an error back to the client (`error`, `state`, `iss`) once
+  the client and its redirect URI are known, instead of showing an error page.
+- `/oauth/token` answers a bad grant with 400 `invalid_grant` (was 401 or 403),
+  and a failed Basic client authentication names the scheme.
+- Registration errors carry `error` and `error_description` (RFC 7591);
+  `detail` and `error_code` are still there.
+- A refused token gets `error="invalid_token"`, and the challenge asks for the
+  scopes the server is configured with.
+
+## [1.3.3] - 2026-12-14
 
 ### Security
 - The consent page shows the address the user will be sent to after signing

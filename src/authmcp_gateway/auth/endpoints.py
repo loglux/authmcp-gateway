@@ -886,7 +886,7 @@ async def oauth_token(request: Request) -> JSONResponse:
                     "Password grant: invalid credentials",
                 )
                 return JSONResponse(
-                    status_code=401,
+                    status_code=400,
                     content={
                         "error": "invalid_grant",
                         "error_description": "Invalid username or password",
@@ -910,7 +910,7 @@ async def oauth_token(request: Request) -> JSONResponse:
                     "Password grant: invalid credentials",
                 )
                 return JSONResponse(
-                    status_code=401,
+                    status_code=400,
                     content={
                         "error": "invalid_grant",
                         "error_description": "Invalid username or password",
@@ -922,7 +922,7 @@ async def oauth_token(request: Request) -> JSONResponse:
             if not user["is_active"]:
                 logger.warning(f"Login failed: user inactive - {username}")
                 return JSONResponse(
-                    status_code=403,
+                    status_code=400,
                     content={
                         "error": "invalid_grant",
                         "error_description": "User account is disabled",
@@ -1013,7 +1013,7 @@ async def oauth_token(request: Request) -> JSONResponse:
             except jwt.ExpiredSignatureError:
                 logger.warning("OAuth refresh failed: token expired")
                 return JSONResponse(
-                    status_code=401,
+                    status_code=400,
                     content={
                         "error": "invalid_grant",
                         "error_description": "Refresh token expired",
@@ -1022,7 +1022,7 @@ async def oauth_token(request: Request) -> JSONResponse:
             except jwt.InvalidTokenError as e:
                 logger.error(f"OAuth refresh failed: {e}")
                 return JSONResponse(
-                    status_code=401,
+                    status_code=400,
                     content={
                         "error": "invalid_grant",
                         "error_description": "Invalid refresh token",
@@ -1036,7 +1036,7 @@ async def oauth_token(request: Request) -> JSONResponse:
             if not user_id:
                 logger.warning("OAuth refresh failed: token revoked or not found")
                 return JSONResponse(
-                    status_code=401,
+                    status_code=400,
                     content={
                         "error": "invalid_grant",
                         "error_description": "Refresh token revoked or invalid",
@@ -1047,7 +1047,7 @@ async def oauth_token(request: Request) -> JSONResponse:
             user = get_user_by_id(config.auth.sqlite_path, user_id)
             if not user or not user["is_active"]:
                 return JSONResponse(
-                    status_code=403,
+                    status_code=400,
                     content={
                         "error": "invalid_grant",
                         "error_description": "User not found or inactive",
@@ -1153,6 +1153,7 @@ async def oauth_token(request: Request) -> JSONResponse:
                     ):
                         return JSONResponse(
                             status_code=401,
+                            headers={"WWW-Authenticate": 'Basic realm="oauth"'},
                             content={
                                 "error": "invalid_client",
                                 "error_description": "Invalid client authentication",

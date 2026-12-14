@@ -52,11 +52,6 @@ async def authorize_page(request: Request) -> Response:
     resource = request.query_params.get("resource", "")
 
     # Validate required parameters
-    if response_type != "code":
-        return HTMLResponse(
-            "<h1>Error</h1><p>Invalid response_type. Must be 'code'.</p>", status_code=400
-        )
-
     if not client_id or not redirect_uri:
         return HTMLResponse(
             "<h1>Error</h1><p>Missing client_id or redirect_uri.</p>", status_code=400
@@ -70,30 +65,7 @@ async def authorize_page(request: Request) -> Response:
     except ValueError:
         return HTMLResponse("<h1>Error</h1><p>Invalid redirect_uri format.</p>", status_code=400)
 
-    # PKCE is mandatory per OAuth 2.1 §4.1.1 and MCP authorization spec.
-    if not code_challenge:
-        return HTMLResponse(
-            "<h1>Error</h1><p>code_challenge is required (PKCE per OAuth 2.1).</p>",
-            status_code=400,
-        )
-    # RFC 7636 §4.2: 'plain' is permitted only for legacy clients that cannot
-    # implement S256. We require S256 to close the side-channel-resistance gap.
-    if code_challenge_method != "S256":
-        return HTMLResponse(
-            "<h1>Error</h1><p>code_challenge_method must be S256 (plain is not accepted).</p>",
-            status_code=400,
-        )
-
-    # OAuth 2.1 §3.3 / RFC 6749 §3.3: reject scopes outside the server allowlist
-    # so clients cannot inflate permissions with arbitrary strings.
     config = request.app.state.config
-    scopes_ok, unknown_scopes = validate_scopes(scope, config.auth.allowed_scopes)
-    if not scopes_ok:
-        unknown_str = " ".join(sorted(unknown_scopes))
-        return HTMLResponse(
-            f"<h1>Error</h1><p>Unsupported scope(s): {html.escape(unknown_str)}.</p>",
-            status_code=400,
-        )
 
     # Validate client_id:
     # 1. Known DCR client → strict redirect_uri check against registered URIs.
@@ -160,6 +132,28 @@ async def authorize_page(request: Request) -> Response:
         logger.error(f"Client validation failed: {e}")
         return HTMLResponse("<h1>Error</h1><p>Client validation failed.</p>", status_code=400)
 
+    # Client and redirect_uri are good, so what is wrong with the rest of the
+    # request is told to the client (OAuth 2.1 4.1.2.1).
+    def refuse(error: str, description: str) -> RedirectResponse:
+        params = {"error": error, "error_description": description}
+        if state:
+            params["state"] = state
+        params["iss"] = config.mcp_public_url
+        return RedirectResponse(url=_with_query(redirect_uri, params), status_code=302)
+
+    if response_type != "code":
+        return refuse("unsupported_response_type", "response_type must be 'code'")
+    # PKCE is mandatory per OAuth 2.1 §4.1.1 and the MCP authorization spec.
+    if not code_challenge:
+        return refuse("invalid_request", "code_challenge is required (PKCE)")
+    # RFC 7636 §4.2: 'plain' is for clients that cannot do S256; we require S256.
+    if code_challenge_method != "S256":
+        return refuse("invalid_request", "code_challenge_method must be S256")
+    # Scopes outside the allowlist, so a client cannot ask for arbitrary ones.
+    scopes_ok, unknown_scopes = validate_scopes(scope, config.auth.allowed_scopes)
+    if not scopes_ok:
+        return refuse("invalid_scope", "Unsupported scope(s): " + " ".join(sorted(unknown_scopes)))
+
     # GET request: show login form
     if request.method == "GET":
         return _show_login_form(
@@ -191,6 +185,12 @@ async def authorize_page(request: Request) -> Response:
         return response
 
     return HTMLResponse("Method not allowed", status_code=405)
+
+
+def _with_query(redirect_uri: str, params: dict) -> str:
+    """Append ``params``; a query already in the URI is retained (OAuth 2.1)."""
+    separator = "&" if urlparse(redirect_uri).query else "?"
+    return f"{redirect_uri}{separator}{urlencode(params)}"
 
 
 def _show_login_form(
@@ -534,10 +534,7 @@ async def _process_login(
         # RFC 9207: name the issuer so clients can detect authorization-server mix-up.
         params["iss"] = config.mcp_public_url
 
-        # OAuth 2.1: a query already in the redirect URI is retained.
-        separator = "&" if urlparse(redirect_uri).query else "?"
-        redirect_url = f"{redirect_uri}{separator}{urlencode(params)}"
-        return RedirectResponse(url=redirect_url, status_code=302)
+        return RedirectResponse(url=_with_query(redirect_uri, params), status_code=302)
 
     except (sqlite3.Error, OSError) as e:
         # generate_authorization_code writes to SQLite; log_auth_event also

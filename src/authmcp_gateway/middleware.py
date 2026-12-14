@@ -125,13 +125,19 @@ def _auth_challenge_header(
     return www_auth
 
 
-def _unauthorized(mcp_public_url: str, scopes: Optional[str] = None, path: str = "") -> Response:
+def _unauthorized(
+    mcp_public_url: str,
+    scopes: Optional[str] = None,
+    path: str = "",
+    error: Optional[str] = None,
+) -> Response:
     """Return 401 Unauthorized response with WWW-Authenticate header.
 
     Args:
         mcp_public_url: Public URL of the MCP server
         scopes: OAuth scopes for challenge header
         path: Path of the address the client asked for
+        error: RFC 6750 error code, when a token was sent and refused
 
     Returns:
         401 Unauthorized response
@@ -139,8 +145,17 @@ def _unauthorized(mcp_public_url: str, scopes: Optional[str] = None, path: str =
     return JSONResponse(
         {"detail": "Unauthorized"},
         status_code=401,
-        headers={"WWW-Authenticate": _auth_challenge_header(mcp_public_url, scopes, path=path)},
+        headers={
+            "WWW-Authenticate": _auth_challenge_header(
+                mcp_public_url, scopes, error=error, path=path
+            )
+        },
     )
+
+
+def _refusal(token: Optional[str]) -> Optional[str]:
+    """``invalid_token`` if a token was sent; no error code if none was."""
+    return "invalid_token" if token else None
 
 
 def _client_label(info: Any) -> Optional[str]:
@@ -405,7 +420,9 @@ class McpAuthMiddleware:
                         )
                     if token_aud is None or not audience_is_ours(token_aud, self.mcp_public_url):
                         logger.warning("Token audience %r is not this server", token_aud)
-                        resp = _unauthorized(self.mcp_public_url, self.oauth_scopes, address)
+                        resp = _unauthorized(
+                            self.mcp_public_url, self.oauth_scopes, address, _refusal(token)
+                        )
                         await resp(scope, receive, send)
                         return
 
@@ -413,7 +430,9 @@ class McpAuthMiddleware:
                     jti = get_token_jti(token)
                     if jti and is_token_blacklisted(self.auth_db_path, jti):
                         logger.warning("Token is blacklisted. jti=%s", jti)
-                        resp = _unauthorized(self.mcp_public_url, self.oauth_scopes, address)
+                        resp = _unauthorized(
+                            self.mcp_public_url, self.oauth_scopes, address, _refusal(token)
+                        )
                         await resp(scope, receive, send)
                         return
 
@@ -421,7 +440,9 @@ class McpAuthMiddleware:
                     subject = str(token_payload.get("sub", ""))
                     if subject.isdigit() and not get_active_user(self.auth_db_path, int(subject)):
                         logger.warning("Token user %s is disabled or gone", subject)
-                        resp = _unauthorized(self.mcp_public_url, self.oauth_scopes, address)
+                        resp = _unauthorized(
+                            self.mcp_public_url, self.oauth_scopes, address, _refusal(token)
+                        )
                         await resp(scope, receive, send)
                         return
 
@@ -475,7 +496,9 @@ class McpAuthMiddleware:
                     request.headers.get("user-agent"),
                     auth_header,
                 )
-                resp = _unauthorized(self.mcp_public_url, self.oauth_scopes, address)
+                resp = _unauthorized(
+                    self.mcp_public_url, self.oauth_scopes, address, _refusal(token)
+                )
                 await resp(scope, receive, send)
                 return
         elif not token_payload and not trusted_ip:
@@ -490,7 +513,7 @@ class McpAuthMiddleware:
                 request.headers.get("user-agent"),
                 auth_header,
             )
-            resp = _unauthorized(self.mcp_public_url, self.oauth_scopes, address)
+            resp = _unauthorized(self.mcp_public_url, self.oauth_scopes, address, _refusal(token))
             await resp(scope, receive, send)
             return
 
