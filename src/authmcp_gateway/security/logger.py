@@ -399,38 +399,25 @@ def get_mcp_request_stats(db_path: str, last_hours: int = 24) -> Dict[str, Any]:
 
             cutoff = (datetime.now(timezone.utc) - timedelta(hours=last_hours)).isoformat()
 
-            # Total requests
-            cursor.execute("SELECT COUNT(*) FROM mcp_requests WHERE timestamp >= ?", (cutoff,))
-            total_requests = cursor.fetchone()[0]
-
-            # Successful requests
+            # The counters and the average in one pass over the window
             cursor.execute(
-                "SELECT COUNT(*) FROM mcp_requests WHERE timestamp >= ? AND success = 1",
+                """
+                SELECT COUNT(*),
+                       COALESCE(SUM(success = 1), 0),
+                       COALESCE(SUM(success = 0), 0),
+                       COALESCE(SUM(is_suspicious = 1), 0),
+                       AVG(response_time_ms)
+                FROM mcp_requests WHERE timestamp >= ?
+                """,
                 (cutoff,),
             )
-            successful_requests = cursor.fetchone()[0]
-
-            # Failed requests
-            cursor.execute(
-                "SELECT COUNT(*) FROM mcp_requests WHERE timestamp >= ? AND success = 0",
-                (cutoff,),
-            )
-            failed_requests = cursor.fetchone()[0]
-
-            # Suspicious requests
-            cursor.execute(
-                "SELECT COUNT(*) FROM mcp_requests WHERE timestamp >= ? AND is_suspicious = 1",
-                (cutoff,),
-            )
-            suspicious_requests = cursor.fetchone()[0]
-
-            # Average response time
-            cursor.execute(
-                "SELECT AVG(response_time_ms) FROM mcp_requests "
-                "WHERE timestamp >= ? AND response_time_ms IS NOT NULL",
-                (cutoff,),
-            )
-            avg_response_time = cursor.fetchone()[0]
+            (
+                total_requests,
+                successful_requests,
+                failed_requests,
+                suspicious_requests,
+                avg_response_time,
+            ) = cursor.fetchone()
 
             # Top tools (include server info when available)
             cursor.execute(

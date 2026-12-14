@@ -73,6 +73,13 @@ class MCPSecurityAuditor:
             return f"JSON-RPC error: {message}"
         return f"JSON-RPC error: {err}"
 
+    def _verdict(
+        self, test_name: str, status: str, message: Optional[str], details: Any = None
+    ) -> Dict[str, Any]:
+        """Note the outcome of a test and describe it."""
+        self.results.append((status, test_name, message))
+        return {"status": status, "name": test_name, "message": message, "details": details}
+
     def test_unauthenticated_access(self) -> Dict[str, Any]:
         """Test 1: Check if MCP endpoint is open without authentication"""
         test_name = "Unauthenticated Access"
@@ -81,46 +88,25 @@ class MCPSecurityAuditor:
 
         result: Dict[str, Any]
         if status == 0:
-            result = {
-                "status": "error",
-                "name": test_name,
-                "message": "Server unreachable",
-                "details": data,
-            }
+            result = self._verdict(test_name, "error", "Server unreachable", data)
         elif status == 200 and self._jsonrpc_error_message(data):
-            result = {
-                "status": "warn",
-                "name": test_name,
-                "message": self._jsonrpc_error_message(data),
-                "details": data,
-            }
+            result = self._verdict(test_name, "warn", self._jsonrpc_error_message(data), data)
         elif status == 401 or status == 403:
-            result = {
-                "status": "pass",
-                "name": test_name,
-                "message": f"Server requires authentication ({status})",
-                "details": None,
-            }
+            result = self._verdict(test_name, "pass", f"Server requires authentication ({status})")
         elif status == 200:
             tools_count = 0
             if data and "result" in data:
                 tools = data.get("result", {}).get("tools", [])
                 tools_count = len(tools)
-            result = {
-                "status": "fail",
-                "name": test_name,
-                "message": f"🚨 Server allows unauthenticated access! ({tools_count} tools exposed)",
-                "details": data,
-            }
+            result = self._verdict(
+                test_name,
+                "fail",
+                f"🚨 Server allows unauthenticated access! ({tools_count} tools exposed)",
+                data,
+            )
         else:
-            result = {
-                "status": "warn",
-                "name": test_name,
-                "message": f"Unexpected status code: {status}",
-                "details": data,
-            }
+            result = self._verdict(test_name, "warn", f"Unexpected status code: {status}", data)
 
-        self.results.append((result["status"], test_name, result["message"]))
         return result
 
     def test_invalid_token(self) -> Dict[str, Any]:
@@ -134,35 +120,14 @@ class MCPSecurityAuditor:
 
         result: Dict[str, Any]
         if status == 401 or status == 403:
-            result = {
-                "status": "pass",
-                "name": test_name,
-                "message": "Server rejects invalid tokens",
-                "details": None,
-            }
+            result = self._verdict(test_name, "pass", "Server rejects invalid tokens")
         elif status == 200 and self._jsonrpc_error_message(data):
-            result = {
-                "status": "warn",
-                "name": test_name,
-                "message": self._jsonrpc_error_message(data),
-                "details": data,
-            }
+            result = self._verdict(test_name, "warn", self._jsonrpc_error_message(data), data)
         elif status == 200:
-            result = {
-                "status": "fail",
-                "name": test_name,
-                "message": "🚨 Server accepts invalid tokens!",
-                "details": data,
-            }
+            result = self._verdict(test_name, "fail", "🚨 Server accepts invalid tokens!", data)
         else:
-            result = {
-                "status": "warn",
-                "name": test_name,
-                "message": f"Unexpected status code: {status}",
-                "details": data,
-            }
+            result = self._verdict(test_name, "warn", f"Unexpected status code: {status}", data)
 
-        self.results.append((result["status"], test_name, result["message"]))
         return result
 
     def test_valid_token(self) -> Dict[str, Any]:
@@ -171,13 +136,7 @@ class MCPSecurityAuditor:
 
         result: Dict[str, Any]
         if not self.bearer_token:
-            result = {
-                "status": "skip",
-                "name": test_name,
-                "message": "⊘ No token provided - skipped",
-                "details": None,
-            }
-            self.results.append(("skip", test_name, result["message"]))
+            result = self._verdict(test_name, "skip", "⊘ No token provided - skipped")
             return result
 
         # Token provided - test if it works
@@ -185,39 +144,20 @@ class MCPSecurityAuditor:
         status, data = self.mcp_request("tools/list", headers=headers)
 
         if status == 200 and self._jsonrpc_error_message(data):
-            result = {
-                "status": "warn",
-                "name": test_name,
-                "message": self._jsonrpc_error_message(data),
-                "details": data,
-            }
+            result = self._verdict(test_name, "warn", self._jsonrpc_error_message(data), data)
         elif status == 200:
             tools_count = 0
             if data and "result" in data:
                 tools = data.get("result", {}).get("tools", [])
                 tools_count = len(tools)
-            result = {
-                "status": "pass",
-                "name": test_name,
-                "message": f"✅ Token works - {tools_count} tools accessible",
-                "details": data,
-            }
+            result = self._verdict(
+                test_name, "pass", f"✅ Token works - {tools_count} tools accessible", data
+            )
         elif status == 401 or status == 403:
-            result = {
-                "status": "fail",
-                "name": test_name,
-                "message": "⚠️ Token rejected (check if valid)",
-                "details": data,
-            }
+            result = self._verdict(test_name, "fail", "⚠️ Token rejected (check if valid)", data)
         else:
-            result = {
-                "status": "warn",
-                "name": test_name,
-                "message": f"Unexpected status code: {status}",
-                "details": data,
-            }
+            result = self._verdict(test_name, "warn", f"Unexpected status code: {status}", data)
 
-        self.results.append((result["status"], test_name, result["message"]))
         return result
 
     def test_tools_call_unauthorized(self) -> Dict[str, Any]:
@@ -228,42 +168,18 @@ class MCPSecurityAuditor:
 
         result: Dict[str, Any]
         if status == 401 or status == 403:
-            result = {
-                "status": "pass",
-                "name": test_name,
-                "message": "Tool execution requires authentication",
-                "details": None,
-            }
+            result = self._verdict(test_name, "pass", "Tool execution requires authentication")
         elif status == 200 and self._jsonrpc_error_message(data):
-            result = {
-                "status": "warn",
-                "name": test_name,
-                "message": self._jsonrpc_error_message(data),
-                "details": data,
-            }
+            result = self._verdict(test_name, "warn", self._jsonrpc_error_message(data), data)
         elif status == 200:
-            result = {
-                "status": "fail",
-                "name": test_name,
-                "message": "🚨 Can execute tools without auth!",
-                "details": data,
-            }
+            result = self._verdict(test_name, "fail", "🚨 Can execute tools without auth!", data)
         elif status == 404 or status == 400:
-            result = {
-                "status": "warn",
-                "name": test_name,
-                "message": "Tool not found (endpoint might be open)",
-                "details": data,
-            }
+            result = self._verdict(
+                test_name, "warn", "Tool not found (endpoint might be open)", data
+            )
         else:
-            result = {
-                "status": "info",
-                "name": test_name,
-                "message": f"Status: {status}",
-                "details": data,
-            }
+            result = self._verdict(test_name, "info", f"Status: {status}", data)
 
-        self.results.append((result["status"], test_name, result["message"]))
         return result
 
     def test_initialize_unauthorized(self) -> Dict[str, Any]:
@@ -280,35 +196,19 @@ class MCPSecurityAuditor:
 
         result: Dict[str, Any]
         if status == 401 or status == 403:
-            result = {
-                "status": "pass",
-                "name": test_name,
-                "message": "Initialize requires authentication",
-                "details": None,
-            }
+            result = self._verdict(test_name, "pass", "Initialize requires authentication")
         elif status == 200 and self._jsonrpc_error_message(data):
-            result = {
-                "status": "warn",
-                "name": test_name,
-                "message": self._jsonrpc_error_message(data),
-                "details": data,
-            }
+            result = self._verdict(test_name, "warn", self._jsonrpc_error_message(data), data)
         elif status == 200:
-            result = {
-                "status": "pass",
-                "name": test_name,
-                "message": "Initialize is publicly accessible for MCP handshake (expected)",
-                "details": data,
-            }
+            result = self._verdict(
+                test_name,
+                "pass",
+                "Initialize is publicly accessible for MCP handshake (expected)",
+                data,
+            )
         else:
-            result = {
-                "status": "info",
-                "name": test_name,
-                "message": f"Status: {status}",
-                "details": data,
-            }
+            result = self._verdict(test_name, "info", f"Status: {status}", data)
 
-        self.results.append((result["status"], test_name, result["message"]))
         return result
 
     def test_error_disclosure(self) -> Dict[str, Any]:
@@ -319,12 +219,7 @@ class MCPSecurityAuditor:
 
         result: Dict[str, Any]
         if self._jsonrpc_error_message(data):
-            result = {
-                "status": "warn",
-                "name": test_name,
-                "message": self._jsonrpc_error_message(data),
-                "details": data,
-            }
+            result = self._verdict(test_name, "warn", self._jsonrpc_error_message(data), data)
         elif data and isinstance(data, dict):
             error_msg = str(data)
 
@@ -343,28 +238,17 @@ class MCPSecurityAuditor:
                     disclosed.append(description)
 
             if disclosed:
-                result = {
-                    "status": "warn",
-                    "name": test_name,
-                    "message": f"Error messages may disclose: {', '.join(set(disclosed))}",
-                    "details": data,
-                }
+                result = self._verdict(
+                    test_name,
+                    "warn",
+                    f"Error messages may disclose: {', '.join(set(disclosed))}",
+                    data,
+                )
             else:
-                result = {
-                    "status": "pass",
-                    "name": test_name,
-                    "message": "No obvious information disclosure",
-                    "details": None,
-                }
+                result = self._verdict(test_name, "pass", "No obvious information disclosure")
         else:
-            result = {
-                "status": "info",
-                "name": test_name,
-                "message": "Could not analyze error responses",
-                "details": None,
-            }
+            result = self._verdict(test_name, "info", "Could not analyze error responses")
 
-        self.results.append((result["status"], test_name, result["message"]))
         return result
 
     def run_all_tests(self) -> Dict[str, Any]:
