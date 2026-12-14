@@ -242,13 +242,13 @@
                                 </span>
                             </td>
                             <td class="whitespace-nowrap">
-                                ${user.is_superuser ? '<span class="badge badge-caution">Superuser</span>' : '<span class="badge badge-info">User</span>'}
+                                ${user.is_superuser ? '<span class="badge badge-solid badge-caution">Superuser</span>' : '<span class="badge badge-info">User</span>'}
                             </td>
                             <td class="whitespace-nowrap">${user.last_login_at ? new Date(user.last_login_at).toLocaleString() : 'Never'}</td>
                             <td class="whitespace-nowrap">${new Date(user.created_at).toLocaleDateString()}</td>
                             <td class="whitespace-nowrap space-x-2">
                                 <button data-action="access" data-id="${user.id}" data-name="${esc(user.username)}" title="MCP Access"
-                                        class="btn-icon btn-icon-primary">
+                                        class="btn-icon btn-icon-accent">
                                     <i data-lucide="shield" class="w-4 h-4"></i>
                                 </button>
                                 <button data-action="toggle-status" data-id="${user.id}" data-active="${user.is_active}" title="Toggle Status"
@@ -257,7 +257,7 @@
                                 </button>
                                 ${!user.is_superuser ? `
                                     <button data-action="superuser" data-id="${user.id}" title="Make Superuser"
-                                            class="btn-icon btn-icon-primary">
+                                            class="btn-icon btn-icon-warning">
                                         <i data-lucide="shield-check" class="w-4 h-4"></i>
                                     </button>
                                 ` : ''}

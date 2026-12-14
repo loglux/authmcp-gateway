@@ -69,7 +69,7 @@
     <div class="mt-4 flex justify-end">
         <button 
             onclick="savePreferences()"
-            class="btn btn-secondary"
+            class="btn btn-success"
         >
             <i data-lucide="save" class="w-4 h-4"></i>
             Save Preferences
@@ -79,7 +79,7 @@
 
 <!-- Events Container -->
 <div class="card">
-    <div class="card-header">
+    <div class="card-header header-red">
         <i data-lucide="shield-alert" class="w-5 h-5"></i>
         <h2 class="text-lg font-semibold">Recent Security Events</h2>
     </div>
@@ -231,12 +231,12 @@
 
     function getSeverityBadge(severity) {
         const badges = {
-            'critical': '<span class="badge badge-danger">🔴 CRITICAL</span>',
-            'high': '<span class="badge badge-caution">🟠 HIGH</span>',
-            'medium': '<span class="badge badge-warning">🟡 MEDIUM</span>',
-            'low': '<span class="badge badge-success">🟢 LOW</span>'
+            'critical': '<span class="badge badge-solid badge-danger">🔴 CRITICAL</span>',
+            'high': '<span class="badge badge-solid badge-caution">🟠 HIGH</span>',
+            'medium': '<span class="badge badge-solid badge-warning">🟡 MEDIUM</span>',
+            'low': '<span class="badge badge-solid badge-success">🟢 LOW</span>'
         };
-        return badges[severity] || '<span class="badge badge-neutral">UNKNOWN</span>';
+        return badges[severity] || '<span class="badge badge-solid badge-neutral">UNKNOWN</span>';
     }
 
     function getSeverityColor(severity) {

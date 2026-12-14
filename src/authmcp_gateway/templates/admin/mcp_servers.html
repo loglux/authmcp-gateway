@@ -68,7 +68,7 @@
     {% endcall %}
 
     <!-- Edit Server Modal -->
-    {% call modal('showEditModal', 'Edit MCP Server', 'editServerTitle', 'edit') %}
+    {% call modal('showEditModal', 'Edit MCP Server', 'editServerTitle', 'edit', header='header-orange') %}
     <form id="editServerForm" @submit.prevent="updateServer" class="modal-form">
         <input type="hidden" id="editServerId">
         <div class="modal-body">
@@ -206,7 +206,7 @@
                                         <h3 class="text-lg font-bold text-gray-900 truncate">
                                             ${esc(server.name)}
                                         </h3>
-                                        ${!server.enabled ? '<span class="badge badge-neutral">Disabled</span>' : ''}
+                                        ${!server.enabled ? '<span class="badge badge-solid badge-neutral">Disabled</span>' : ''}
                                     </div>
                                     ${server.description ? `<p class="text-gray-700 text-sm mb-2 line-clamp-2">${esc(server.description)}</p>` : ''}
 
@@ -251,38 +251,38 @@
                                     </div>
 
                                     <div class="flex items-center gap-2 mt-3 flex-wrap">
-                                        <span class="badge ${statusBadgeColors[server.status] || statusBadgeColors.unknown}">
+                                        <span class="badge badge-solid ${statusBadgeColors[server.status] || statusBadgeColors.unknown}">
                                             ${server.status.toUpperCase()}
                                         </span>
-                                        <span class="badge badge-info">
+                                        <span class="badge badge-solid badge-info">
                                             ${server.tools_count || 0} tools
                                         </span>
                                         ${server.token_status && server.token_status.status === 'warning' ? `
-                                            <span class="badge badge-warning" title="Expires: ${server.token_status.expires_at_formatted}">
+                                            <span class="badge badge-solid badge-warning" title="Expires: ${server.token_status.expires_at_formatted}">
                                                 <i data-lucide="clock" class="w-3 h-3"></i>
                                                 Expires in ${server.token_status.days_left}d
                                             </span>
                                         ` : ''}
                                         ${server.token_status && server.token_status.status === 'expired' ? `
-                                            <span class="badge badge-danger" title="Expired: ${server.token_status.expires_at_formatted}">
+                                            <span class="badge badge-solid badge-danger" title="Expired: ${server.token_status.expires_at_formatted}">
                                                 <i data-lucide="alert-circle" class="w-3 h-3"></i>
                                                 Expired ${Math.abs(server.token_status.days_left)}d ago
                                             </span>
                                         ` : ''}
                                         ${server.token_status && server.token_status.status === 'ok' ? `
-                                            <span class="badge badge-success" title="Expires: ${server.token_status.expires_at_formatted}">
+                                            <span class="badge badge-solid badge-success" title="Expires: ${server.token_status.expires_at_formatted}">
                                                 <i data-lucide="check-circle" class="w-3 h-3"></i>
                                                 Valid (${server.token_status.days_left}d left)
                                             </span>
                                         ` : ''}
                                         ${server.token_status && server.token_status.status === 'never' ? `
-                                            <span class="badge badge-info" title="Token never expires">
+                                            <span class="badge badge-solid badge-info" title="Token never expires">
                                                 <i data-lucide="infinity" class="w-3 h-3"></i>
                                                 Never expires
                                             </span>
                                         ` : ''}
                                         ${server.token_status && server.token_status.status === 'unknown' ? `
-                                            <span class="badge badge-neutral" title="${esc(server.token_status.message || 'Not a JWT token')}">
+                                            <span class="badge badge-solid badge-neutral" title="${esc(server.token_status.message || 'Not a JWT token')}">
                                                 <i data-lucide="help-circle" class="w-3 h-3"></i>
                                                 Unknown expiration
                                             </span>
@@ -312,15 +312,15 @@
 
                                 <div class="flex lg:flex-col flex-row gap-1.5 ml-3 lg:ml-0">
                                     <button data-action="edit" data-id="${server.id}"
-                                            class="btn-icon btn-icon-primary" title="Edit">
+                                            class="btn-icon btn-framed btn-icon-primary" title="Edit">
                                         <i data-lucide="edit" class="w-5 h-5 lg:w-4 lg:h-4"></i>
                                     </button>
                                     <button data-action="test" data-id="${server.id}"
-                                            class="btn-icon btn-icon-primary" title="Test">
+                                            class="btn-icon btn-framed btn-icon-info" title="Test">
                                         <i data-lucide="activity" class="w-5 h-5 lg:w-4 lg:h-4"></i>
                                     </button>
                                     <button data-action="delete" data-id="${server.id}"
-                                            class="btn-icon btn-icon-danger" title="Delete">
+                                            class="btn-icon btn-framed btn-icon-danger" title="Delete">
                                         <i data-lucide="trash-2" class="w-5 h-5 lg:w-4 lg:h-4"></i>
                                     </button>
                                 </div>

@@ -19,7 +19,7 @@ def version_assets(html: str) -> str:
         The page with "/static/name?v=<hash>" addresses
     """
 
-    def versioned(match: re.Match) -> str:
+    def versioned(match: re.Match[str]) -> str:
         try:
             content = (STATIC_DIR / match.group(1)).read_bytes()
         except OSError:

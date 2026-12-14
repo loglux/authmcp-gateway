@@ -39,7 +39,7 @@
 
 {# A dialog. `show` is the Alpine flag that opens it; the caller supplies the body
    (.modal-body) and the buttons (.modal-actions). #}
-{% macro modal(show, title, title_id, icon, size='max-w-lg') -%}
+{% macro modal(show, title, title_id, icon, size='max-w-lg', header='') -%}
 <div x-show="{{ show }}" x-cloak
      role="dialog" aria-modal="true" aria-labelledby="{{ title_id }}"
      x-effect="if ({{ show }}) { $nextTick(() => { window._trap_{{ title_id }} = trapFocus($el); }) } else if (window._trap_{{ title_id }}) { window._trap_{{ title_id }}.release(); }"
@@ -47,7 +47,7 @@
     <div class="modal-wrap">
         <div class="modal-backdrop" @click="{{ show }} = false"></div>
         <div class="modal-panel {{ size }}">
-            <div class="modal-header">
+            <div class="modal-header {{ header }}">
                 <h3 id="{{ title_id }}" class="modal-title">
                     <i data-lucide="{{ icon }}" class="w-5 h-5"></i>
                     {{ title }}
