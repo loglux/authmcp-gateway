@@ -19,7 +19,7 @@ class MCPSecurityAuditor:
     def __init__(self, url: str, bearer_token: Optional[str] = None):
         self.url = url
         self.bearer_token = bearer_token
-        self.results: List[Tuple[str, str, str]] = []  # (status, test_name, message)
+        self.results: List[Tuple[str, str, Optional[str]]] = []  # (status, test_name, message)
 
     def mcp_request(
         self,

@@ -2,7 +2,7 @@
 
 import hmac
 import logging
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple, Union
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -105,6 +105,40 @@ def _registration_response(
     return JSONResponse(response.model_dump(exclude_none=True), status_code=status_code)
 
 
+async def _read_registration(request: Request, config) -> Union[Dict[str, Any], JSONResponse]:
+    """The client metadata of a registration or update, checked; or the error to answer."""
+    try:
+        body = await request.json()
+        req = ClientRegistrationRequest(**body)
+    except ValueError as e:
+        return _error_response(400, f"Validation error: {str(e)}", "VALIDATION_ERROR")
+    except Exception:
+        return _error_response(400, "Invalid request body", "INVALID_REQUEST")
+
+    err = _validate_redirect_uris(req.redirect_uris)
+    if err:
+        return _error_response(400, err, "INVALID_REDIRECT_URI")
+
+    metadata = _normalize_metadata(req.model_dump())
+    token_auth_method = metadata.get("token_endpoint_auth_method")
+    if token_auth_method not in {"none", "client_secret_basic", "client_secret_post"}:
+        return _error_response(
+            400,
+            f"Unsupported token_endpoint_auth_method: {token_auth_method}",
+            "UNSUPPORTED_AUTH_METHOD",
+        )
+
+    scopes_ok, unknown_scopes = validate_scopes(metadata.get("scope"), config.auth.allowed_scopes)
+    if not scopes_ok:
+        return _error_response(
+            400,
+            f"Unsupported scope(s): {' '.join(sorted(unknown_scopes))}",
+            "INVALID_SCOPE",
+        )
+
+    return metadata
+
+
 async def register_client(request: Request) -> JSONResponse:
     """POST /oauth/register - Dynamic client registration."""
     config = request.app.state.config
@@ -137,34 +171,9 @@ async def register_client(request: Request) -> JSONResponse:
             headers={"Retry-After": str(wait)},
         )
 
-    try:
-        body = await request.json()
-        req = ClientRegistrationRequest(**body)
-    except ValueError as e:
-        return _error_response(400, f"Validation error: {str(e)}", "VALIDATION_ERROR")
-    except Exception:
-        return _error_response(400, "Invalid request body", "INVALID_REQUEST")
-
-    err = _validate_redirect_uris(req.redirect_uris)
-    if err:
-        return _error_response(400, err, "INVALID_REDIRECT_URI")
-
-    metadata = _normalize_metadata(req.model_dump())
-    token_auth_method = metadata.get("token_endpoint_auth_method")
-    if token_auth_method not in {"none", "client_secret_basic", "client_secret_post"}:
-        return _error_response(
-            400,
-            f"Unsupported token_endpoint_auth_method: {token_auth_method}",
-            "UNSUPPORTED_AUTH_METHOD",
-        )
-
-    scopes_ok, unknown_scopes = validate_scopes(metadata.get("scope"), config.auth.allowed_scopes)
-    if not scopes_ok:
-        return _error_response(
-            400,
-            f"Unsupported scope(s): {' '.join(sorted(unknown_scopes))}",
-            "INVALID_SCOPE",
-        )
+    metadata = await _read_registration(request, config)
+    if isinstance(metadata, JSONResponse):
+        return metadata
 
     registration_client_uri_base = f"{config.mcp_public_url}/oauth/register"
     base = create_oauth_client(
@@ -230,34 +239,9 @@ async def update_client(request: Request) -> JSONResponse:
     if error:
         return error
 
-    try:
-        body = await request.json()
-        req = ClientRegistrationRequest(**body)
-    except ValueError as e:
-        return _error_response(400, f"Validation error: {str(e)}", "VALIDATION_ERROR")
-    except Exception:
-        return _error_response(400, "Invalid request body", "INVALID_REQUEST")
-
-    err = _validate_redirect_uris(req.redirect_uris)
-    if err:
-        return _error_response(400, err, "INVALID_REDIRECT_URI")
-
-    metadata = _normalize_metadata(req.model_dump())
-    token_auth_method = metadata.get("token_endpoint_auth_method")
-    if token_auth_method not in {"none", "client_secret_basic", "client_secret_post"}:
-        return _error_response(
-            400,
-            f"Unsupported token_endpoint_auth_method: {token_auth_method}",
-            "UNSUPPORTED_AUTH_METHOD",
-        )
-
-    scopes_ok, unknown_scopes = validate_scopes(metadata.get("scope"), config.auth.allowed_scopes)
-    if not scopes_ok:
-        return _error_response(
-            400,
-            f"Unsupported scope(s): {' '.join(sorted(unknown_scopes))}",
-            "INVALID_SCOPE",
-        )
+    metadata = await _read_registration(request, config)
+    if isinstance(metadata, JSONResponse):
+        return metadata
 
     updated = update_oauth_client(config.auth.sqlite_path, client_id, metadata)
     if not updated:
