@@ -27,7 +27,12 @@ def test_a_missing_asset_keeps_its_plain_address(tmp_path, monkeypatch):
     assert version_assets('src="/static/x.js"') == 'src="/static/x.js"'
 
 
-def test_every_page_is_sent_with_versioned_assets():
+def test_every_page_is_sent_with_versioned_assets(tmp_path, monkeypatch):
+    # the stylesheet is a build artifact, so a fresh checkout does not have it
+    monkeypatch.setattr(static, "STATIC_DIR", tmp_path)
+    (tmp_path / "tailwind.css").write_text("a {}")
+    (tmp_path / "lucide.min.js").write_text("void 0")
+
     html = routes.render_template("user_login.html").body.decode()
 
     assert "/static/tailwind.css?v=" in html
