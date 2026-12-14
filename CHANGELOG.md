@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (dialogs and the MCP server form as shared template macros) instead of being
   copied into each page. The add and edit server dialogs share one form.
 
+### Fixed
+
+- After an upgrade a browser could draw the new pages with the previous version's
+  cached stylesheet for up to a day, leaving them unstyled. Stylesheet and script
+  addresses now carry a hash of their content.
+
 
 ## [1.5.4] - 2026-12-14
 

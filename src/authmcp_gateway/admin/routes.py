@@ -18,6 +18,7 @@ from starlette.responses import HTMLResponse, JSONResponse
 
 from authmcp_gateway import __version__ as _app_version
 from authmcp_gateway.config import AppConfig
+from authmcp_gateway.static import version_assets
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +65,7 @@ def render_template(template_name: str, **context) -> HTMLResponse:
     """
     template = jinja_env.get_template(template_name)
     html = template.render(**context)
-    return HTMLResponse(content=html)
+    return HTMLResponse(content=version_assets(html))
 
 
 def api_error_handler(func: Callable) -> Callable:

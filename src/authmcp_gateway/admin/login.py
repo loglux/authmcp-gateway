@@ -13,6 +13,7 @@ from authmcp_gateway.auth.user_store import (
     update_last_login,
 )
 from authmcp_gateway.rate_limiter import get_rate_limiter
+from authmcp_gateway.static import version_assets
 from authmcp_gateway.utils import get_request_ip
 
 logger = logging.getLogger(__name__)
@@ -153,7 +154,7 @@ async def admin_login_page(request: Request) -> HTMLResponse:
 </body>
 </html>
     """
-    return HTMLResponse(html)
+    return HTMLResponse(version_assets(html))
 
 
 async def admin_login_api(request: Request) -> Response:

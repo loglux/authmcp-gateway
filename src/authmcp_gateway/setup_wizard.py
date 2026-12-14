@@ -11,6 +11,7 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 from authmcp_gateway.auth.password import hash_password, validate_password_strength
 from authmcp_gateway.auth.user_store import create_user, get_all_users
 from authmcp_gateway.settings_manager import get_settings_manager
+from authmcp_gateway.static import version_assets
 
 logger = logging.getLogger(__name__)
 
@@ -219,7 +220,7 @@ async def setup_page(request: Request) -> Response:
 </body>
 </html>
     """
-    return HTMLResponse(content=html)
+    return HTMLResponse(content=version_assets(html))
 
 
 async def create_admin_user(request: Request) -> JSONResponse:
