@@ -98,6 +98,35 @@ async def api_get_settings(request: Request) -> JSONResponse:
     return JSONResponse(settings_manager.get_all())
 
 
+# What each number in the settings may be: (section, key) -> (lowest, highest)
+_RANGES = {
+    ("jwt", "access_token_expire_minutes"): (1, 525600),  # up to a year
+    ("jwt", "refresh_token_expire_days"): (1, 365),
+    ("password_policy", "min_length"): (4, 128),
+    **{("rate_limit", key): (1, 10000) for key in ("mcp_limit", "login_limit", "register_limit")},
+    **{
+        ("rate_limit", key): (1, 86400)  # up to a day
+        for key in ("mcp_window", "login_window", "register_window")
+    },
+    ("ui", "mcp_activity_window_seconds"): (60, 86400),
+}
+
+
+def _range_errors(body: dict) -> list[str]:
+    """What is wrong with the numbers of a settings update."""
+    errors = []
+    for (section, key), (lowest, highest) in _RANGES.items():
+        values = body.get(section) or {}
+        if key not in values:
+            continue
+        try:
+            if not lowest <= int(values[key]) <= highest:
+                errors.append(f"{key} must be between {lowest} and {highest}")
+        except (ValueError, TypeError):
+            errors.append(f"{key} must be an integer")
+    return errors
+
+
 @api_error_handler
 async def api_save_settings(request: Request) -> JSONResponse:
     """Save settings."""
@@ -109,58 +138,7 @@ async def api_save_settings(request: Request) -> JSONResponse:
     body = await request.json()
 
     # Validate settings values before applying
-    errors = []
-    jwt_s = body.get("jwt") or {}
-    if "access_token_expire_minutes" in jwt_s:
-        try:
-            val = int(jwt_s["access_token_expire_minutes"])
-            if val < 1 or val > 525600:  # 1 min to 1 year
-                errors.append("access_token_expire_minutes must be between 1 and 525600")
-        except (ValueError, TypeError):
-            errors.append("access_token_expire_minutes must be an integer")
-    if "refresh_token_expire_days" in jwt_s:
-        try:
-            val = int(jwt_s["refresh_token_expire_days"])
-            if val < 1 or val > 365:
-                errors.append("refresh_token_expire_days must be between 1 and 365")
-        except (ValueError, TypeError):
-            errors.append("refresh_token_expire_days must be an integer")
-
-    pw = body.get("password_policy") or {}
-    if "min_length" in pw:
-        try:
-            val = int(pw["min_length"])
-            if val < 4 or val > 128:
-                errors.append("min_length must be between 4 and 128")
-        except (ValueError, TypeError):
-            errors.append("min_length must be an integer")
-
-    rl = body.get("rate_limit") or {}
-    for key in ("mcp_limit", "login_limit", "register_limit"):
-        if key in rl:
-            try:
-                val = int(rl[key])
-                if val < 1 or val > 10000:
-                    errors.append(f"{key} must be between 1 and 10000")
-            except (ValueError, TypeError):
-                errors.append(f"{key} must be an integer")
-    for key in ("mcp_window", "login_window", "register_window"):
-        if key in rl:
-            try:
-                val = int(rl[key])
-                if val < 1 or val > 86400:  # 1 sec to 1 day
-                    errors.append(f"{key} must be between 1 and 86400")
-            except (ValueError, TypeError):
-                errors.append(f"{key} must be an integer")
-
-    ui = body.get("ui") or {}
-    if "mcp_activity_window_seconds" in ui:
-        try:
-            val = int(ui["mcp_activity_window_seconds"])
-            if val < 60 or val > 86400:
-                errors.append("mcp_activity_window_seconds must be between 60 and 86400")
-        except (ValueError, TypeError):
-            errors.append("mcp_activity_window_seconds must be an integer")
+    errors = _range_errors(body)
 
     if errors:
         return JSONResponse(
@@ -173,6 +151,7 @@ async def api_save_settings(request: Request) -> JSONResponse:
 
     # Apply all settings to live config immediately
     try:
+        jwt_s = body.get("jwt") or {}
         if "access_token_expire_minutes" in jwt_s:
             _config.jwt.access_token_expire_minutes = int(jwt_s["access_token_expire_minutes"])
         if "refresh_token_expire_days" in jwt_s:

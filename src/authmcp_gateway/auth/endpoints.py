@@ -209,6 +209,16 @@ def _note_client_token(
         logger.debug(f"Failed to update client token meta: {e}")
 
 
+def _token_answer(access_token: str, refresh_token: str, access_ttl: int) -> Dict[str, Any]:
+    """What /oauth/token answers with when it issues tokens."""
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "expires_in": access_ttl * 60,
+        "refresh_token": refresh_token,
+    }
+
+
 async def register(request: Request) -> JSONResponse:
     """POST /auth/register - Register new user.
 
@@ -805,15 +815,7 @@ async def oauth_token(request: Request) -> JSONResponse:
             logger.info(f"OAuth login successful: {username}")
 
             # Return OAuth2-compatible response
-            return JSONResponse(
-                status_code=200,
-                content={
-                    "access_token": access_token,
-                    "token_type": "bearer",
-                    "expires_in": access_ttl * 60,
-                    "refresh_token": refresh_token,
-                },
-            )
+            return JSONResponse(_token_answer(access_token, refresh_token, access_ttl))
 
         # Handle refresh_token grant
         elif grant_type == "refresh_token":
@@ -908,15 +910,7 @@ async def oauth_token(request: Request) -> JSONResponse:
             logger.info(f"OAuth token refreshed for user: {user['username']}")
 
             # Return OAuth2-compatible response
-            return JSONResponse(
-                status_code=200,
-                content={
-                    "access_token": new_access_token,
-                    "token_type": "bearer",
-                    "expires_in": access_ttl * 60,
-                    "refresh_token": new_refresh_token,
-                },
-            )
+            return JSONResponse(_token_answer(new_access_token, new_refresh_token, access_ttl))
 
         # Handle authorization_code grant (OAuth Authorization Code Flow)
         elif grant_type == "authorization_code":
@@ -1018,12 +1012,7 @@ async def oauth_token(request: Request) -> JSONResponse:
             )
 
             granted_scope = code_info.get("scope")
-            response_content = {
-                "access_token": access_token,
-                "token_type": "bearer",
-                "expires_in": access_ttl * 60,
-                "refresh_token": refresh_token,
-            }
+            response_content = _token_answer(access_token, refresh_token, access_ttl)
             if granted_scope:
                 response_content["scope"] = granted_scope
                 scope_values = granted_scope.replace(",", " ").split()

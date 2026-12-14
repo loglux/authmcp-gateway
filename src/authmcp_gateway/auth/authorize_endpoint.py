@@ -385,6 +385,19 @@ async def _process_login(
     config = request.app.state.config
     db_path = config.auth.sqlite_path
 
+    def again(message: str) -> Response:
+        """The form once more, saying what was wrong."""
+        return _show_login_form_with_error(
+            message,
+            client_id,
+            redirect_uri,
+            code_challenge,
+            code_challenge_method,
+            state,
+            scope,
+            resource,
+        )
+
     wait = retry_after(config, request, "authorize")
     if wait is not None:
         return HTMLResponse(
@@ -404,16 +417,7 @@ async def _process_login(
         or not username
         or not password
     ):
-        return _show_login_form_with_error(
-            "Username and password are required",
-            client_id,
-            redirect_uri,
-            code_challenge,
-            code_challenge_method,
-            state,
-            scope,
-            resource,
-        )
+        return again("Username and password are required")
 
     check = check_password(db_path, username, password)
     user = check.user
@@ -428,15 +432,8 @@ async def _process_login(
             f"Authorization failed ({reason}). client_id={client_id} redirect_uri={redirect_uri}",
             user,
         )
-        return _show_login_form_with_error(
-            "Invalid username or password" if check.problem == INVALID else "Account is disabled",
-            client_id,
-            redirect_uri,
-            code_challenge,
-            code_challenge_method,
-            state,
-            scope,
-            resource,
+        return again(
+            "Invalid username or password" if check.problem == INVALID else "Account is disabled"
         )
 
     audience = resolve_resource_audience(resource, config.mcp_public_url)
@@ -492,16 +489,7 @@ async def _process_login(
             username,
             f"Authorization error. client_id={client_id} redirect_uri={redirect_uri}",
         )
-        return _show_login_form_with_error(
-            "Internal server error. Please try again.",
-            client_id,
-            redirect_uri,
-            code_challenge,
-            code_challenge_method,
-            state,
-            scope,
-            resource,
-        )
+        return again("Internal server error. Please try again.")
 
 
 def _show_login_form_with_error(

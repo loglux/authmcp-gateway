@@ -216,6 +216,14 @@ async def _renew_now(server_id: int) -> Dict[str, Any]:
     return {"ok": ok, "error": error}
 
 
+def _requested_server(request: Request):
+    """The MCP server whose id is in the address, if there is one."""
+    from authmcp_gateway.mcp.store import get_mcp_server
+
+    server_id = int(request.path_params["server_id"])
+    return get_mcp_server(get_config(request).auth.sqlite_path, server_id)
+
+
 @api_error_handler
 async def api_create_mcp_server(request: Request) -> JSONResponse:
     """API: Create new MCP server."""
@@ -387,12 +395,9 @@ async def api_update_mcp_server(request: Request) -> JSONResponse:
 async def api_test_mcp_server(request: Request) -> JSONResponse:
     """API: Test MCP server connection."""
     from authmcp_gateway.mcp.health import HealthChecker
-    from authmcp_gateway.mcp.store import get_mcp_server
 
     _config = get_config(request)
-    server_id = int(request.path_params["server_id"])
-    server = get_mcp_server(_config.auth.sqlite_path, server_id)
-
+    server = _requested_server(request)
     if not server:
         return JSONResponse({"error": "Server not found"}, status_code=404)
 
@@ -411,12 +416,9 @@ async def api_test_mcp_server(request: Request) -> JSONResponse:
 async def api_get_mcp_server_tools(request: Request) -> JSONResponse:
     """API: Get tools from MCP server."""
     from authmcp_gateway.mcp.proxy import McpProxy
-    from authmcp_gateway.mcp.store import get_mcp_server
 
     _config = get_config(request)
-    server_id = int(request.path_params["server_id"])
-    server = get_mcp_server(_config.auth.sqlite_path, server_id)
-
+    server = _requested_server(request)
     if not server:
         return JSONResponse({"error": "Server not found"}, status_code=404)
 
