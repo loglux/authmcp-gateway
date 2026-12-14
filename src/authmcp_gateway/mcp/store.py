@@ -727,7 +727,7 @@ def get_token_audit_logs(
         cursor = conn.cursor()
 
         where, params = (
-            ("WHERE a\.mcp_server_id = ?", (mcp_server_id,)) if mcp_server_id else ("", ())
+            ("WHERE a.mcp_server_id = ?", (mcp_server_id,)) if mcp_server_id else ("", ())
         )
         cursor.execute(
             f"""

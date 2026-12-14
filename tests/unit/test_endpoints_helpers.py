@@ -1,7 +1,7 @@
 """Tests for private helpers in auth/endpoints.py.
 
 Pre-refactor characterization tests for `_get_token_ttl`,
-`_get_password_policy`, and `_parse_basic_auth`. The point is to lock the
+`effective_password_policy`, and `_parse_basic_auth`. The point is to lock the
 fallback semantics in place before narrowing the broad ``except Exception``
 catches in those helpers.
 """
@@ -15,6 +15,7 @@ import pytest
 from starlette.requests import Request
 
 from authmcp_gateway.auth import endpoints as ep
+from authmcp_gateway.auth.password import effective_password_policy
 from authmcp_gateway.config import AppConfig, AuthConfig, JWTConfig, RateLimitConfig
 from authmcp_gateway.settings_manager import initialize_settings
 
@@ -81,27 +82,27 @@ def test_get_token_ttl_falls_back_to_config_when_settings_not_initialized(
     assert refresh_ttl == 11
 
 
-# ---------- _get_password_policy ----------
+# ---------- effective_password_policy ----------
 
 
-def test_get_password_policy_uses_settings_when_initialized(tmp_path, reset_settings, app_config):
+def test_password_policy_uses_settings_when_initialized(tmp_path, reset_settings, app_config):
     settings_path = tmp_path / "auth_settings.json"
     settings_path.write_text(
         json.dumps({"password_policy": {"min_length": 16, "require_uppercase": False}})
     )
     initialize_settings(str(settings_path))
 
-    policy = ep._get_password_policy(app_config)
+    policy = effective_password_policy(app_config.auth)
     assert policy.password_min_length == 16
     assert policy.password_require_uppercase is False
     # untouched fields should keep AppConfig defaults
     assert policy.password_require_special is False
 
 
-def test_get_password_policy_falls_back_to_config_when_settings_not_initialized(
+def test_password_policy_falls_back_to_config_when_settings_not_initialized(
     reset_settings, app_config
 ):
-    policy = ep._get_password_policy(app_config)
+    policy = effective_password_policy(app_config.auth)
     # When falling back we expect the AuthConfig instance from app_config.auth
     assert policy is app_config.auth
 
