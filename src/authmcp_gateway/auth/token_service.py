@@ -12,11 +12,9 @@ import jwt
 from authmcp_gateway.auth.jwt_handler import create_access_token, decode_token_unsafe, verify_token
 from authmcp_gateway.auth.user_store import (
     blacklist_token,
-    get_admin_access_token,
-    get_user_access_token,
+    get_access_token,
     is_token_blacklisted,
-    upsert_admin_access_token,
-    upsert_user_access_token,
+    save_access_token,
 )
 from authmcp_gateway.config import JWTConfig
 
@@ -114,8 +112,36 @@ def _exp_dt_from_payload(payload: dict) -> datetime:
     return datetime.now(timezone.utc)
 
 
-def get_or_create_user_token(
+def store_access_token(db_path: str, kind: str, user_id: int, token: str) -> datetime:
+    """Make *token* the current one of this user and return when it expires."""
+    payload = decode_token_unsafe(token)
+    expires_at = _exp_dt_from_payload(payload)
+    save_access_token(db_path, kind, user_id, payload.get("jti") or "", expires_at)
+    return expires_at
+
+
+def _issue_token(
     db_path: str,
+    kind: str,
+    user_id: int,
+    username: str,
+    is_superuser: bool,
+    config: JWTConfig,
+    expire_minutes: int,
+) -> Tuple[str, datetime]:
+    token = create_access_token(
+        user_id=user_id,
+        username=username,
+        is_superuser=is_superuser,
+        config=config,
+        expire_minutes=expire_minutes,
+    )
+    return token, store_access_token(db_path, kind, user_id, token)
+
+
+def get_or_create_token(
+    db_path: str,
+    kind: str,
     user_id: int,
     username: str,
     is_superuser: bool,
@@ -123,8 +149,22 @@ def get_or_create_user_token(
     expire_minutes: int,
     current_token: Optional[str] = None,
 ) -> Tuple[str, datetime]:
-    """Return valid token if current token matches stored JTI, otherwise rotate."""
-    existing = get_user_access_token(db_path, user_id)
+    """Return *current_token* if it is the user's stored one, otherwise a new one.
+
+    Args:
+        db_path: Path to SQLite database file
+        kind: USER or ADMIN (user_store); each keeps its own current token
+        user_id: User ID
+        username: Name to put in a new token
+        is_superuser: Role to put in a new token
+        config: JWT settings
+        expire_minutes: Lifetime of a new token
+        current_token: The token the browser already has, if any
+
+    Returns:
+        The token and when it expires
+    """
+    existing = get_access_token(db_path, kind, user_id)
     exp_dt = _parse_expires_at(existing.get("expires_at")) if existing else None
     stored_jti = existing.get("token_jti") if existing else None
 
@@ -141,59 +181,7 @@ def get_or_create_user_token(
     ):
         _blacklist_old_session(db_path, stored_jti, exp_dt)
 
-    token = create_access_token(
-        user_id=user_id,
-        username=username,
-        is_superuser=is_superuser,
-        config=config,
-        expire_minutes=expire_minutes,
-    )
-    payload = decode_token_unsafe(token)
-    token_jti = payload.get("jti") or ""
-    new_exp = _exp_dt_from_payload(payload)
-    upsert_user_access_token(db_path, user_id, token, token_jti, new_exp)
-    return token, new_exp
-
-
-def get_or_create_admin_token(
-    db_path: str,
-    user_id: int,
-    username: str,
-    is_superuser: bool,
-    config: JWTConfig,
-    expire_minutes: int,
-    current_token: Optional[str] = None,
-) -> Tuple[str, datetime]:
-    """Return valid admin token if current token matches stored JTI, otherwise rotate."""
-    existing = get_admin_access_token(db_path, user_id)
-    exp_dt = _parse_expires_at(existing.get("expires_at")) if existing else None
-    stored_jti = existing.get("token_jti") if existing else None
-
-    if current_token:
-        reused = _try_reuse_current_token(db_path, config, current_token, stored_jti, exp_dt)
-        if reused is not None:
-            return reused
-
-    if (
-        config.enforce_single_session
-        and stored_jti
-        and exp_dt
-        and not is_token_blacklisted(db_path, stored_jti)
-    ):
-        _blacklist_old_session(db_path, stored_jti, exp_dt)
-
-    token = create_access_token(
-        user_id=user_id,
-        username=username,
-        is_superuser=is_superuser,
-        config=config,
-        expire_minutes=expire_minutes,
-    )
-    payload = decode_token_unsafe(token)
-    token_jti = payload.get("jti") or ""
-    new_exp = _exp_dt_from_payload(payload)
-    upsert_admin_access_token(db_path, user_id, token, token_jti, new_exp)
-    return token, new_exp
+    return _issue_token(db_path, kind, user_id, username, is_superuser, config, expire_minutes)
 
 
 def _blacklist_current_for_rotate(db_path: str, current_token: str) -> None:
@@ -224,8 +212,9 @@ def _blacklist_current_for_rotate(db_path: str, current_token: str) -> None:
         )
 
 
-def rotate_user_token(
+def rotate_token(
     db_path: str,
+    kind: str,
     user_id: int,
     username: str,
     is_superuser: bool,
@@ -233,46 +222,11 @@ def rotate_user_token(
     expire_minutes: int,
     current_token: Optional[str] = None,
 ) -> Tuple[str, datetime]:
-    """Blacklist current token (if provided) and issue a new one."""
+    """Blacklist *current_token* (if provided) and issue a new one.
+
+    Takes the same arguments as get_or_create_token.
+    """
     if current_token:
         _blacklist_current_for_rotate(db_path, current_token)
 
-    token = create_access_token(
-        user_id=user_id,
-        username=username,
-        is_superuser=is_superuser,
-        config=config,
-        expire_minutes=expire_minutes,
-    )
-    payload = decode_token_unsafe(token)
-    token_jti = payload.get("jti") or ""
-    new_exp = _exp_dt_from_payload(payload)
-    upsert_user_access_token(db_path, user_id, token, token_jti, new_exp)
-    return token, new_exp
-
-
-def rotate_admin_token(
-    db_path: str,
-    user_id: int,
-    username: str,
-    is_superuser: bool,
-    config: JWTConfig,
-    expire_minutes: int,
-    current_token: Optional[str] = None,
-) -> Tuple[str, datetime]:
-    """Blacklist current admin token (if provided) and issue a new one."""
-    if current_token:
-        _blacklist_current_for_rotate(db_path, current_token)
-
-    token = create_access_token(
-        user_id=user_id,
-        username=username,
-        is_superuser=is_superuser,
-        config=config,
-        expire_minutes=expire_minutes,
-    )
-    payload = decode_token_unsafe(token)
-    token_jti = payload.get("jti") or ""
-    new_exp = _exp_dt_from_payload(payload)
-    upsert_admin_access_token(db_path, user_id, token, token_jti, new_exp)
-    return token, new_exp
+    return _issue_token(db_path, kind, user_id, username, is_superuser, config, expire_minutes)

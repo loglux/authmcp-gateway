@@ -258,8 +258,8 @@ def init_database(db_path: str):
         # A2 migration: scrub any plaintext JWTs that older builds persisted
         # to the access_token column. Single-session enforcement only needs
         # (token_jti, expires_at), so we never want the full token at rest.
-        # New writes already store "" via upsert_user_access_token /
-        # upsert_admin_access_token; this clears legacy rows in-place.
+        # New writes already store "" via save_access_token
+        # ; this clears legacy rows in-place.
         try:
             cursor.execute(
                 "UPDATE user_access_tokens SET access_token = '' "
@@ -603,86 +603,57 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def get_user_access_token(db_path: str, user_id: int) -> Optional[Dict[str, Any]]:
-    """Get the stored access token metadata for a user, if any."""
+# Whose access token: the account page and the API (USER) or the admin panel (ADMIN).
+# Each has its own table, so that one does not end the other's session.
+USER = "user"
+ADMIN = "admin"
+_ACCESS_TOKEN_TABLES = {USER: "user_access_tokens", ADMIN: "admin_access_tokens"}
+
+
+def get_access_token(db_path: str, kind: str, user_id: int) -> Optional[Dict[str, Any]]:
+    """The current access token of a user (its JTI and expiry), if any.
+
+    Args:
+        db_path: Path to SQLite database file
+        kind: USER or ADMIN
+        user_id: User ID
+    """
     with get_db_connection(db_path) as conn:
         cursor = conn.cursor()
         cursor.execute(
-            "SELECT token_jti, expires_at FROM user_access_tokens WHERE user_id = ?", (user_id,)
+            f"SELECT token_jti, expires_at FROM {_ACCESS_TOKEN_TABLES[kind]} WHERE user_id = ?",
+            (user_id,),
         )
         row = cursor.fetchone()
         return dict(row) if row else None
 
 
-def get_admin_access_token(db_path: str, user_id: int) -> Optional[Dict[str, Any]]:
-    """Get the stored admin access token metadata for a user, if any."""
-    with get_db_connection(db_path) as conn:
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT token_jti, expires_at FROM admin_access_tokens WHERE user_id = ?", (user_id,)
-        )
-        row = cursor.fetchone()
-        return dict(row) if row else None
-
-
-def upsert_user_access_token(
-    db_path: str, user_id: int, access_token: str, token_jti: str, expires_at: datetime
+def save_access_token(
+    db_path: str, kind: str, user_id: int, token_jti: str, expires_at: datetime
 ) -> None:
-    """Insert or update the single active access token for a user."""
-    expires_value = expires_at.isoformat()
+    """Record the single current access token of a user; the token itself is not stored.
+
+    Args:
+        db_path: Path to SQLite database file
+        kind: USER or ADMIN
+        user_id: User ID
+        token_jti: The token's identifier
+        expires_at: When it expires
+    """
     with get_db_connection(db_path) as conn:
         cursor = conn.cursor()
         cursor.execute(
-            """
-            INSERT INTO user_access_tokens (user_id, access_token, token_jti, expires_at)
-            VALUES (?, ?, ?, ?)
+            f"""
+            INSERT INTO {_ACCESS_TOKEN_TABLES[kind]} (user_id, access_token, token_jti, expires_at)
+            VALUES (?, '', ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
                 access_token = excluded.access_token,
                 token_jti = excluded.token_jti,
                 expires_at = excluded.expires_at,
                 updated_at = CURRENT_TIMESTAMP
             """,
-            (user_id, "", token_jti, expires_value),
+            (user_id, token_jti, expires_at.isoformat()),
         )
-
-
-def upsert_admin_access_token(
-    db_path: str, user_id: int, access_token: str, token_jti: str, expires_at: datetime
-) -> None:
-    """Insert or update the single active admin access token for a user."""
-    expires_value = expires_at.isoformat()
-    with get_db_connection(db_path) as conn:
-        cursor = conn.cursor()
-        cursor.execute(
-            """
-            INSERT INTO admin_access_tokens (user_id, access_token, token_jti, expires_at)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(user_id) DO UPDATE SET
-                access_token = excluded.access_token,
-                token_jti = excluded.token_jti,
-                expires_at = excluded.expires_at,
-                updated_at = CURRENT_TIMESTAMP
-            """,
-            (user_id, "", token_jti, expires_value),
-        )
-
-
-def get_current_user_token_jti(db_path: str, user_id: int) -> Optional[str]:
-    """Return the current token JTI for a user, if set."""
-    with get_db_connection(db_path) as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT token_jti FROM user_access_tokens WHERE user_id = ?", (user_id,))
-        row = cursor.fetchone()
-        return row["token_jti"] if row else None
-
-
-def get_current_admin_token_jti(db_path: str, user_id: int) -> Optional[str]:
-    """Return the current admin token JTI for a user, if set."""
-    with get_db_connection(db_path) as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT token_jti FROM admin_access_tokens WHERE user_id = ?", (user_id,))
-        row = cursor.fetchone()
-        return row["token_jti"] if row else None
 
 
 def get_all_users(db_path: str) -> list[Dict[str, Any]]:

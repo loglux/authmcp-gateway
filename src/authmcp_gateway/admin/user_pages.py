@@ -116,8 +116,8 @@ async def user_login_page(request: Request) -> HTMLResponse:
 
 async def user_login_api(request: Request) -> JSONResponse:
     """Login for non-admin users and set user_token cookie."""
-    from authmcp_gateway.auth.token_service import get_or_create_user_token
-    from authmcp_gateway.auth.user_store import update_last_login
+    from authmcp_gateway.auth.token_service import get_or_create_token
+    from authmcp_gateway.auth.user_store import USER, update_last_login
 
     _config = get_config(request)
     body = await request.json()
@@ -148,8 +148,9 @@ async def user_login_api(request: Request) -> JSONResponse:
 
     update_last_login(_config.auth.sqlite_path, user["id"])
 
-    access_token, _ = get_or_create_user_token(
+    access_token, _ = get_or_create_token(
         _config.auth.sqlite_path,
+        USER,
         user["id"],
         user["username"],
         False,
@@ -180,8 +181,8 @@ async def user_logout(request: Request) -> Response:
 
 async def user_account_token(request: Request) -> JSONResponse:
     """Return access token for authenticated non-admin user."""
-    from authmcp_gateway.auth.token_service import get_or_create_user_token
-    from authmcp_gateway.auth.user_store import get_user_by_id
+    from authmcp_gateway.auth.token_service import get_or_create_token
+    from authmcp_gateway.auth.user_store import USER, get_user_by_id
 
     _config = get_config(request)
     token = request.cookies.get("user_token")
@@ -202,8 +203,9 @@ async def user_account_token(request: Request) -> JSONResponse:
         user = get_user_by_id(_config.auth.sqlite_path, user_id)
         username = user["username"] if user else ""
 
-    access_token, _ = get_or_create_user_token(
+    access_token, _ = get_or_create_token(
         _config.auth.sqlite_path,
+        USER,
         user_id,
         username,
         False,
@@ -227,7 +229,8 @@ async def user_account_token(request: Request) -> JSONResponse:
 
 async def user_account_rotate_token(request: Request) -> JSONResponse:
     """Rotate access token for authenticated non-admin user."""
-    from authmcp_gateway.auth.token_service import rotate_user_token
+    from authmcp_gateway.auth.token_service import rotate_token
+    from authmcp_gateway.auth.user_store import USER
 
     _config = get_config(request)
     token = request.cookies.get("user_token")
@@ -244,8 +247,9 @@ async def user_account_rotate_token(request: Request) -> JSONResponse:
         return JSONResponse({"detail": "Invalid token: missing sub"}, status_code=401)
     user_id = int(sub)
     username = payload.get("username") or ""
-    new_token, _ = rotate_user_token(
+    new_token, _ = rotate_token(
         _config.auth.sqlite_path,
+        USER,
         user_id,
         username,
         False,
@@ -271,8 +275,8 @@ async def user_account_info(request: Request) -> JSONResponse:
     """Return user info, token expiry, and accessible MCP servers."""
     from datetime import datetime, timezone
 
-    from authmcp_gateway.auth.token_service import get_or_create_user_token
-    from authmcp_gateway.auth.user_store import get_user_by_id
+    from authmcp_gateway.auth.token_service import get_or_create_token
+    from authmcp_gateway.auth.user_store import USER, get_user_by_id
     from authmcp_gateway.mcp.store import list_mcp_servers
 
     _config = get_config(request)
@@ -294,8 +298,9 @@ async def user_account_info(request: Request) -> JSONResponse:
         user = get_user_by_id(_config.auth.sqlite_path, user_id)
         username = user["username"] if user else ""
 
-    access_token, exp_dt = get_or_create_user_token(
+    access_token, exp_dt = get_or_create_token(
         _config.auth.sqlite_path,
+        USER,
         user_id,
         username,
         False,

@@ -7,9 +7,11 @@ import pytest
 
 from authmcp_gateway.auth import refresh_tokens
 from authmcp_gateway.auth.user_store import (
+    USER,
     blacklist_token,
     create_user,
     delete_user,
+    get_access_token,
     get_all_users,
     get_user_by_id,
     get_user_by_username,
@@ -18,8 +20,8 @@ from authmcp_gateway.auth.user_store import (
     is_token_blacklisted,
     log_auth_event,
     make_user_superuser,
+    save_access_token,
     update_user_status,
-    upsert_user_access_token,
     verify_refresh_token,
 )
 
@@ -183,35 +185,29 @@ def test_hash_token():
     assert hash_token("other") != h1
 
 
-def test_upsert_user_access_token(initialized_db):
+def test_save_access_token(initialized_db):
     """Insert then update access token."""
     uid = create_user(initialized_db, "alice", "alice@test.com", "hash1")
     expires = datetime.now(timezone.utc) + timedelta(hours=1)
 
     # Insert
-    upsert_user_access_token(initialized_db, uid, "", "jti-1", expires)
+    save_access_token(initialized_db, USER, uid, "jti-1", expires)
 
-    from authmcp_gateway.auth.user_store import get_user_access_token
-
-    tok = get_user_access_token(initialized_db, uid)
+    tok = get_access_token(initialized_db, USER, uid)
     assert tok is not None
     assert tok["token_jti"] == "jti-1"
 
     # Update
-    upsert_user_access_token(initialized_db, uid, "", "jti-2", expires)
-    tok = get_user_access_token(initialized_db, uid)
+    save_access_token(initialized_db, USER, uid, "jti-2", expires)
+    tok = get_access_token(initialized_db, USER, uid)
     assert tok["token_jti"] == "jti-2"
 
 
-def test_upsert_user_access_token_does_not_store_plaintext(initialized_db):
-    """Audit A2: even if a caller passes the plaintext JWT, it must not
-    be persisted to the access_token column. Single-session enforcement
-    only needs (jti, expires_at), so we strip the dead plaintext."""
-    uid = create_user(initialized_db, "alice", "alice@test.com", "hash1")
+def test_saving_an_access_token_leaves_no_token_in_the_database(initialized_db):
+    """Audit A2: only the JTI and expiry are kept, never the token itself."""
+    uid = create_user(initialized_db, "alice", "alice@test.com", "h")
     expires = datetime.now(timezone.utc) + timedelta(hours=1)
-
-    plaintext_jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.fake.signature"
-    upsert_user_access_token(initialized_db, uid, plaintext_jwt, "jti-A2", expires)
+    save_access_token(initialized_db, USER, uid, "jti-A2", expires)
 
     from authmcp_gateway.db import get_db
 

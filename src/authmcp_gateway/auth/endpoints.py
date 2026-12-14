@@ -20,6 +20,7 @@ from authmcp_gateway.auth.signin import (
     record_sign_in,
     retry_after,
 )
+from authmcp_gateway.auth.token_service import store_access_token
 from authmcp_gateway.config import AppConfig
 from authmcp_gateway.settings_manager import get_settings_manager
 from authmcp_gateway.utils import get_request_ip
@@ -54,6 +55,7 @@ from .password import (
     validate_password_strength,
 )
 from .user_store import (
+    USER,
     blacklist_token,
     create_user,
     get_user_by_id,
@@ -62,7 +64,6 @@ from .user_store import (
     is_token_blacklisted,
     log_auth_event,
     update_last_login,
-    upsert_user_access_token,
     verify_refresh_token,
 )
 
@@ -164,21 +165,6 @@ def _extract_token(request: Request) -> Optional[str]:
     if auth_header.lower().startswith("bearer "):
         return auth_header.split(" ", 1)[1].strip()
     return None
-
-
-def _persist_current_access_token(db_path: str, user_id: int, access_token: str) -> None:
-    """Store the current access token JTI for single-session enforcement."""
-
-    access_jti = get_token_jti(access_token)
-    access_payload = decode_token_unsafe(access_token)
-    access_expires_at = datetime.fromtimestamp(access_payload["exp"], tz=timezone.utc)
-    upsert_user_access_token(
-        db_path,
-        user_id,
-        "",  # Don't store full token
-        access_jti,
-        access_expires_at,
-    )
 
 
 def _error_response(
@@ -373,7 +359,7 @@ async def login(request: Request) -> JSONResponse:
 
     # Store current access token JTI for single-session enforcement
     try:
-        _persist_current_access_token(db_path, user["id"], access_token)
+        store_access_token(db_path, USER, user["id"], access_token)
     except sqlite3.Error:
         logger.exception("Failed to save access token for user '%s'", login_data.username)
         return _error_response(500, "Failed to save access token", "TOKEN_SAVE_ERROR")
@@ -517,7 +503,7 @@ async def refresh(request: Request) -> JSONResponse:
 
     # Store current access token JTI for single-session enforcement
     try:
-        _persist_current_access_token(db_path, user["id"], access_token)
+        store_access_token(db_path, USER, user["id"], access_token)
     except sqlite3.Error:
         logger.exception("Failed to save refreshed access token for user %d", user_id)
         return _error_response(500, "Failed to save access token", "TOKEN_SAVE_ERROR")
@@ -874,17 +860,10 @@ async def oauth_token(request: Request) -> JSONResponse:
                 access_token=access_token,
             )
 
-            # Update current access token JTI in database
-            access_jti = get_token_jti(access_token)
-            access_payload = decode_token_unsafe(access_token)
-            access_expires_at = datetime.fromtimestamp(access_payload["exp"], tz=timezone.utc)
-            upsert_user_access_token(
-                config.auth.sqlite_path,
-                user["id"],
-                "",  # Don't store full token
-                access_jti,
-                access_expires_at,
+            access_expires_at = store_access_token(
+                config.auth.sqlite_path, USER, user["id"], access_token
             )
+            access_payload = decode_token_unsafe(access_token)
 
             # Update last login
             update_last_login(config.auth.sqlite_path, user["id"])
@@ -1037,18 +1016,10 @@ async def oauth_token(request: Request) -> JSONResponse:
                 access_token=new_access_token,
             )
 
-            # Update current access token JTI in database
-
-            access_jti = get_token_jti(new_access_token)
-            access_payload = decode_token_unsafe(new_access_token)
-            access_expires_at = datetime.fromtimestamp(access_payload["exp"], tz=timezone.utc)
-            upsert_user_access_token(
-                config.auth.sqlite_path,
-                user["id"],
-                "",  # Don't store full token
-                access_jti,
-                access_expires_at,
+            access_expires_at = store_access_token(
+                config.auth.sqlite_path, USER, user["id"], new_access_token
             )
+            access_payload = decode_token_unsafe(new_access_token)
             try:
                 if refresh_client_id:
                     issued_at = datetime.fromtimestamp(access_payload["iat"], tz=timezone.utc)
@@ -1246,17 +1217,10 @@ async def oauth_token(request: Request) -> JSONResponse:
                 access_token=access_token,
             )
 
-            # Update current access token JTI in database
-            access_jti = get_token_jti(access_token)
-            access_payload = decode_token_unsafe(access_token)
-            access_expires_at = datetime.fromtimestamp(access_payload["exp"], tz=timezone.utc)
-            upsert_user_access_token(
-                config.auth.sqlite_path,
-                user["id"],
-                "",  # Don't store full token
-                access_jti,
-                access_expires_at,
+            access_expires_at = store_access_token(
+                config.auth.sqlite_path, USER, user["id"], access_token
             )
+            access_payload = decode_token_unsafe(access_token)
             try:
                 if client_id:
                     issued_at = datetime.fromtimestamp(access_payload["iat"], tz=timezone.utc)

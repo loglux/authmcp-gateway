@@ -10,7 +10,7 @@ from authmcp_gateway.auth import endpoints as auth_endpoints
 from authmcp_gateway.auth.jwt_handler import decode_token_unsafe
 from authmcp_gateway.auth.oauth_code_flow import generate_authorization_code
 from authmcp_gateway.auth.password import hash_password
-from authmcp_gateway.auth.user_store import create_user, get_current_user_token_jti
+from authmcp_gateway.auth.user_store import USER, create_user, get_access_token
 from authmcp_gateway.config import AppConfig, AuthConfig, JWTConfig, RateLimitConfig
 
 
@@ -81,7 +81,7 @@ def test_auth_login_updates_current_jti_and_invalidates_previous_token(db_path):
         token2 = second.json()["access_token"]
         jti2 = decode_token_unsafe(token2)["jti"]
 
-        assert get_current_user_token_jti(db_path, 1) == jti2
+        assert get_access_token(db_path, USER, 1)["token_jti"] == jti2
         assert client.post("/mcp", **_mcp_initialize(token1)).status_code == 401
         assert client.post("/mcp", **_mcp_initialize(token2)).status_code == 200
 
@@ -112,7 +112,7 @@ def test_auth_refresh_updates_current_jti_and_invalidates_previous_token(db_path
         new_access_token = refreshed.json()["access_token"]
         jti2 = decode_token_unsafe(new_access_token)["jti"]
 
-        assert get_current_user_token_jti(db_path, 1) == jti2
+        assert get_access_token(db_path, USER, 1)["token_jti"] == jti2
         assert client.post("/mcp", **_mcp_initialize(old_access_token)).status_code == 401
         assert client.post("/mcp", **_mcp_initialize(new_access_token)).status_code == 200
 

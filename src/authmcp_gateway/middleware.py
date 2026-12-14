@@ -402,8 +402,9 @@ class McpAuthMiddleware:
                 try:
                     from .auth.jwt_handler import get_token_jti, verify_token
                     from .auth.user_store import (
+                        USER,
+                        get_access_token,
                         get_active_user,
-                        get_current_user_token_jti,
                         is_token_blacklisted,
                     )
 
@@ -452,7 +453,9 @@ class McpAuthMiddleware:
                     if self.jwt_config.enforce_single_session and "sub" in token_payload:
                         try:
                             user_id_int = int(token_payload["sub"])
-                            current_jti = get_current_user_token_jti(self.auth_db_path, user_id_int)
+                            current_jti = (
+                                get_access_token(self.auth_db_path, USER, user_id_int) or {}
+                            ).get("token_jti")
                             if current_jti and jti and jti != current_jti:
                                 logger.warning(
                                     "Token is not current. jti=%s expected=%s", jti, current_jti

@@ -194,10 +194,12 @@ async def admin_login_api(request: Request) -> Response:
                 403,
             )
 
-        from authmcp_gateway.auth.token_service import get_or_create_admin_token
+        from authmcp_gateway.auth.token_service import get_or_create_token
+        from authmcp_gateway.auth.user_store import ADMIN
 
-        access_token, _ = get_or_create_admin_token(
+        access_token, _ = get_or_create_token(
             config.auth.sqlite_path,
+            ADMIN,
             user["id"],
             user["username"],
             True,

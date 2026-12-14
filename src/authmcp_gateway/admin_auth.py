@@ -10,8 +10,9 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from authmcp_gateway.auth.jwt_handler import decode_token_unsafe, verify_token
 from authmcp_gateway.auth.user_store import (
+    ADMIN,
+    get_access_token,
     get_active_user,
-    get_current_admin_token_jti,
     is_token_blacklisted,
 )
 from authmcp_gateway.config import AppConfig
@@ -93,7 +94,9 @@ class AdminAuthMiddleware(BaseHTTPMiddleware):
 
             # Enforce single active token per user (if enabled)
             if self.config.jwt.enforce_single_session:
-                current_jti = get_current_admin_token_jti(self.config.auth.sqlite_path, user_id)
+                current_jti = (
+                    get_access_token(self.config.auth.sqlite_path, ADMIN, user_id) or {}
+                ).get("token_jti")
                 if current_jti and jti and jti != current_jti:
                     return self._unauthorized(request, "Token has been rotated")
 

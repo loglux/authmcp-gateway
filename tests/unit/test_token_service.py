@@ -20,15 +20,14 @@ from authmcp_gateway.auth.jwt_handler import (
 from authmcp_gateway.auth.token_service import (
     _parse_expires_at,
     format_expires_in,
-    get_or_create_admin_token,
-    get_or_create_user_token,
-    rotate_admin_token,
-    rotate_user_token,
+    get_or_create_token,
+    rotate_token,
 )
 from authmcp_gateway.auth.user_store import (
+    ADMIN,
+    USER,
     blacklist_token,
-    get_admin_access_token,
-    get_user_access_token,
+    get_access_token,
     init_database,
     is_token_blacklisted,
 )
@@ -123,8 +122,9 @@ def test_format_expires_in_empty_for_none():
 
 
 def test_get_or_create_user_token_creates_new_when_no_stored(ready_db, jwt_cfg):
-    token, exp = get_or_create_user_token(
+    token, exp = get_or_create_token(
         ready_db,
+        USER,
         user_id=1,
         username="alice",
         is_superuser=False,
@@ -137,22 +137,24 @@ def test_get_or_create_user_token_creates_new_when_no_stored(ready_db, jwt_cfg):
     assert payload["sub"] == "1"
     assert payload["username"] == "alice"
 
-    stored = get_user_access_token(ready_db, 1)
+    stored = get_access_token(ready_db, USER, 1)
     assert stored is not None
     assert stored["token_jti"] == payload["jti"]
 
 
 def test_get_or_create_user_token_returns_same_when_current_matches_stored(ready_db, jwt_cfg):
-    first, _ = get_or_create_user_token(
+    first, _ = get_or_create_token(
         ready_db,
+        USER,
         user_id=1,
         username="alice",
         is_superuser=False,
         config=jwt_cfg,
         expire_minutes=30,
     )
-    second, _ = get_or_create_user_token(
+    second, _ = get_or_create_token(
         ready_db,
+        USER,
         user_id=1,
         username="alice",
         is_superuser=False,
@@ -165,8 +167,9 @@ def test_get_or_create_user_token_returns_same_when_current_matches_stored(ready
 
 def test_get_or_create_user_token_rotates_when_current_token_jti_differs(ready_db, jwt_cfg):
     """Stale or attacker-supplied token (different JTI) must trigger rotation."""
-    issued, _ = get_or_create_user_token(
+    issued, _ = get_or_create_token(
         ready_db,
+        USER,
         user_id=1,
         username="alice",
         is_superuser=False,
@@ -177,8 +180,9 @@ def test_get_or_create_user_token_rotates_when_current_token_jti_differs(ready_d
     foreign_token = create_access_token(
         user_id=1, username="alice", is_superuser=False, config=jwt_cfg, expire_minutes=30
     )
-    new_token, _ = get_or_create_user_token(
+    new_token, _ = get_or_create_token(
         ready_db,
+        USER,
         user_id=1,
         username="alice",
         is_superuser=False,
@@ -193,16 +197,18 @@ def test_get_or_create_user_token_rotates_when_current_token_jti_differs(ready_d
 
 
 def test_get_or_create_user_token_rotates_when_current_token_is_garbage(ready_db, jwt_cfg):
-    issued, _ = get_or_create_user_token(
+    issued, _ = get_or_create_token(
         ready_db,
+        USER,
         user_id=1,
         username="alice",
         is_superuser=False,
         config=jwt_cfg,
         expire_minutes=30,
     )
-    new_token, _ = get_or_create_user_token(
+    new_token, _ = get_or_create_token(
         ready_db,
+        USER,
         user_id=1,
         username="alice",
         is_superuser=False,
@@ -216,8 +222,9 @@ def test_get_or_create_user_token_rotates_when_current_token_is_garbage(ready_db
 
 
 def test_get_or_create_user_token_rotates_when_current_already_blacklisted(ready_db, jwt_cfg):
-    issued, exp = get_or_create_user_token(
+    issued, exp = get_or_create_token(
         ready_db,
+        USER,
         user_id=1,
         username="alice",
         is_superuser=False,
@@ -227,8 +234,9 @@ def test_get_or_create_user_token_rotates_when_current_already_blacklisted(ready
     issued_jti = decode_token_unsafe(issued)["jti"]
     blacklist_token(ready_db, issued_jti, exp)
 
-    new_token, _ = get_or_create_user_token(
+    new_token, _ = get_or_create_token(
         ready_db,
+        USER,
         user_id=1,
         username="alice",
         is_superuser=False,
@@ -242,8 +250,9 @@ def test_get_or_create_user_token_rotates_when_current_already_blacklisted(ready
 def test_get_or_create_user_token_does_not_blacklist_when_single_session_disabled(
     ready_db, jwt_cfg_no_single_session
 ):
-    issued, _ = get_or_create_user_token(
+    issued, _ = get_or_create_token(
         ready_db,
+        USER,
         user_id=1,
         username="alice",
         is_superuser=False,
@@ -258,8 +267,9 @@ def test_get_or_create_user_token_does_not_blacklist_when_single_session_disable
         config=jwt_cfg_no_single_session,
         expire_minutes=30,
     )
-    get_or_create_user_token(
+    get_or_create_token(
         ready_db,
+        USER,
         user_id=1,
         username="alice",
         is_superuser=False,
@@ -274,16 +284,18 @@ def test_get_or_create_user_token_does_not_blacklist_when_single_session_disable
 
 
 def test_get_or_create_admin_token_uses_separate_store(ready_db, jwt_cfg):
-    user_token, _ = get_or_create_user_token(
+    user_token, _ = get_or_create_token(
         ready_db,
+        USER,
         user_id=1,
         username="alice",
         is_superuser=True,
         config=jwt_cfg,
         expire_minutes=30,
     )
-    admin_token, _ = get_or_create_admin_token(
+    admin_token, _ = get_or_create_token(
         ready_db,
+        ADMIN,
         user_id=1,
         username="alice",
         is_superuser=True,
@@ -292,15 +304,16 @@ def test_get_or_create_admin_token_uses_separate_store(ready_db, jwt_cfg):
     )
     # Admin and user tables are independent: each has its own jti.
     assert (
-        get_user_access_token(ready_db, 1)["token_jti"]
-        != get_admin_access_token(ready_db, 1)["token_jti"]
+        get_access_token(ready_db, USER, 1)["token_jti"]
+        != get_access_token(ready_db, ADMIN, 1)["token_jti"]
     )
     assert admin_token != user_token
 
 
 def test_get_or_create_admin_token_rotates_on_jti_mismatch(ready_db, jwt_cfg):
-    issued, _ = get_or_create_admin_token(
+    issued, _ = get_or_create_token(
         ready_db,
+        ADMIN,
         user_id=1,
         username="alice",
         is_superuser=True,
@@ -310,8 +323,9 @@ def test_get_or_create_admin_token_rotates_on_jti_mismatch(ready_db, jwt_cfg):
     foreign = create_access_token(
         user_id=1, username="alice", is_superuser=True, config=jwt_cfg, expire_minutes=30
     )
-    new_token, _ = get_or_create_admin_token(
+    new_token, _ = get_or_create_token(
         ready_db,
+        ADMIN,
         user_id=1,
         username="alice",
         is_superuser=True,
@@ -328,8 +342,9 @@ def test_get_or_create_admin_token_rotates_on_jti_mismatch(ready_db, jwt_cfg):
 
 
 def test_rotate_user_token_without_current_just_creates_new(ready_db, jwt_cfg):
-    token, exp = rotate_user_token(
+    token, exp = rotate_token(
         ready_db,
+        USER,
         user_id=1,
         username="alice",
         is_superuser=False,
@@ -347,8 +362,9 @@ def test_rotate_user_token_blacklists_provided_current_token(ready_db, jwt_cfg):
     issued = create_access_token(
         user_id=1, username="alice", is_superuser=False, config=jwt_cfg, expire_minutes=30
     )
-    new_token, _ = rotate_user_token(
+    new_token, _ = rotate_token(
         ready_db,
+        USER,
         user_id=1,
         username="alice",
         is_superuser=False,
@@ -363,8 +379,9 @@ def test_rotate_user_token_blacklists_provided_current_token(ready_db, jwt_cfg):
 
 def test_rotate_user_token_handles_garbage_current_token(ready_db, jwt_cfg):
     """A non-decodable current_token must not raise — rotation still issues a new one."""
-    new_token, _ = rotate_user_token(
+    new_token, _ = rotate_token(
         ready_db,
+        USER,
         user_id=1,
         username="alice",
         is_superuser=False,
@@ -379,8 +396,9 @@ def test_rotate_admin_token_blacklists_provided_current_token(ready_db, jwt_cfg)
     issued = create_access_token(
         user_id=1, username="alice", is_superuser=True, config=jwt_cfg, expire_minutes=30
     )
-    new_token, _ = rotate_admin_token(
+    new_token, _ = rotate_token(
         ready_db,
+        ADMIN,
         user_id=1,
         username="alice",
         is_superuser=True,

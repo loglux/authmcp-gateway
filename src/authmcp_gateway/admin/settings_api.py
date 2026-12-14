@@ -32,10 +32,12 @@ async def admin_settings(request: Request) -> HTMLResponse:
     is_superuser = request.state.is_superuser
 
     # Reuse stored token or rotate if needed
-    from authmcp_gateway.auth.token_service import format_expires_in, get_or_create_admin_token
+    from authmcp_gateway.auth.token_service import format_expires_in, get_or_create_token
+    from authmcp_gateway.auth.user_store import ADMIN
 
-    access_token, exp_dt = get_or_create_admin_token(
+    access_token, exp_dt = get_or_create_token(
         _config.auth.sqlite_path,
+        ADMIN,
         user_id,
         username,
         is_superuser,
@@ -67,10 +69,12 @@ async def api_admin_access_token(request: Request) -> JSONResponse:
     user_id = request.state.user_id
     username = request.state.username
     is_superuser = request.state.is_superuser
-    from authmcp_gateway.auth.token_service import format_expires_in, get_or_create_admin_token
+    from authmcp_gateway.auth.token_service import format_expires_in, get_or_create_token
+    from authmcp_gateway.auth.user_store import ADMIN
 
-    access_token, exp_dt = get_or_create_admin_token(
+    access_token, exp_dt = get_or_create_token(
         _config.auth.sqlite_path,
+        ADMIN,
         user_id,
         username,
         is_superuser,
@@ -90,11 +94,13 @@ async def api_admin_rotate_token(request: Request) -> JSONResponse:
     user_id = request.state.user_id
     username = request.state.username
     is_superuser = request.state.is_superuser
-    from authmcp_gateway.auth.token_service import format_expires_in, rotate_admin_token
+    from authmcp_gateway.auth.token_service import format_expires_in, rotate_token
+    from authmcp_gateway.auth.user_store import ADMIN
 
     current_token = request.cookies.get("admin_token")
-    new_token, exp_dt = rotate_admin_token(
+    new_token, exp_dt = rotate_token(
         _config.auth.sqlite_path,
+        ADMIN,
         user_id,
         username,
         is_superuser,
