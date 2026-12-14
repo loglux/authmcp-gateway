@@ -254,3 +254,15 @@ def test_init_database_clears_existing_plaintext_access_tokens(db_path):
     assert (
         row["access_token"] == ""
     ), f"existing plaintext JWT must be cleared on init; got: {row['access_token']!r}"
+
+
+def test_get_all_users_flags_are_booleans(initialized_db):
+    """The Users page compares them with "true"; SQLite's 1 made "deactivate" activate."""
+    uid = create_user(initialized_db, "alice", "alice@test.com", "hash1", is_superuser=True)
+
+    assert get_all_users(initialized_db)[0]["is_active"] is True
+    assert get_all_users(initialized_db)[0]["is_superuser"] is True
+
+    update_user_status(initialized_db, uid, False)
+
+    assert get_all_users(initialized_db)[0]["is_active"] is False

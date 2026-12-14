@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After an upgrade a browser could draw the new pages with the previous version's
   cached stylesheet for up to a day, leaving them unstyled. Stylesheet and script
   addresses now carry a hash of their content.
+- Deactivating a user on the Users page did nothing: the button always offered to
+  activate, because the account flags arrived as `1`/`0` rather than booleans.
 
 
 ## [1.5.4] - 2026-12-14

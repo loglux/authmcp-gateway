@@ -702,7 +702,15 @@ def get_all_users(db_path: str) -> list[Dict[str, Any]]:
             FROM users
             ORDER BY created_at DESC
             """)
-        return [dict(row) for row in cursor.fetchall()]
+        # SQLite has no booleans; the admin page compares these with "true"
+        return [
+            {
+                **dict(row),
+                "is_active": bool(row["is_active"]),
+                "is_superuser": bool(row["is_superuser"]),
+            }
+            for row in cursor.fetchall()
+        ]
 
 
 def get_auth_logs(
