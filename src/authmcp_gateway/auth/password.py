@@ -1,11 +1,16 @@
 """Password hashing and validation utilities."""
 
+import logging
 import re
+from dataclasses import replace
 from typing import Optional, Tuple
 
 import bcrypt
 
 from authmcp_gateway.config import AuthConfig
+from authmcp_gateway.settings_manager import get_settings_manager
+
+logger = logging.getLogger(__name__)
 
 
 def _parse_bcrypt_cost(hashed_password: str) -> Optional[int]:
@@ -125,3 +130,25 @@ def is_password_valid(password: str, config: AuthConfig) -> bool:
     """
     is_valid, _ = validate_password_strength(password, config)
     return is_valid
+
+
+def effective_password_policy(config: AuthConfig) -> AuthConfig:
+    """The password rules in force: the admin panel's settings over the configured ones."""
+    try:
+        settings = get_settings_manager()
+    except RuntimeError as exc:
+        logger.debug("Settings manager unavailable, using AppConfig password policy: %s", exc)
+        return config
+    policy = settings.get("password_policy", default={}) or {}
+    return replace(
+        config,
+        password_min_length=policy.get("min_length", config.password_min_length),
+        password_require_uppercase=policy.get(
+            "require_uppercase", config.password_require_uppercase
+        ),
+        password_require_lowercase=policy.get(
+            "require_lowercase", config.password_require_lowercase
+        ),
+        password_require_digit=policy.get("require_digit", config.password_require_digit),
+        password_require_special=policy.get("require_special", config.password_require_special),
+    )

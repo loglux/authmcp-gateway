@@ -248,6 +248,16 @@ def create_mcp_server(
     return cast(int, server_id)
 
 
+def _find_server(db_path: str, column: str, value: Any) -> Optional[Dict[str, Any]]:
+    """The server whose *column* (a fixed name, never input) equals *value*."""
+    with _db_conn(db_path, row_factory=sqlite3.Row) as conn:
+        cursor = conn.cursor()
+        cursor.execute(f"SELECT * FROM mcp_servers WHERE {column} = ?", (value,))
+        row = cursor.fetchone()
+
+    return _decrypt_server_dict(dict(row)) if row else None
+
+
 def get_mcp_server(db_path: str, server_id: int) -> Optional[Dict[str, Any]]:
     """Get MCP server by ID.
 
@@ -258,14 +268,7 @@ def get_mcp_server(db_path: str, server_id: int) -> Optional[Dict[str, Any]]:
     Returns:
         Dict with server data or None if not found
     """
-    with _db_conn(db_path, row_factory=sqlite3.Row) as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT * FROM mcp_servers WHERE id = ?", (server_id,))
-        row = cursor.fetchone()
-
-    if row:
-        return _decrypt_server_dict(dict(row))
-    return None
+    return _find_server(db_path, "id", server_id)
 
 
 def get_mcp_server_by_name(db_path: str, name: str) -> Optional[Dict[str, Any]]:
@@ -278,14 +281,7 @@ def get_mcp_server_by_name(db_path: str, name: str) -> Optional[Dict[str, Any]]:
     Returns:
         Dict with server data or None if not found
     """
-    with _db_conn(db_path, row_factory=sqlite3.Row) as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT * FROM mcp_servers WHERE name = ?", (name,))
-        row = cursor.fetchone()
-
-    if row:
-        return _decrypt_server_dict(dict(row))
-    return None
+    return _find_server(db_path, "name", name)
 
 
 def list_mcp_servers(
@@ -730,29 +726,20 @@ def get_token_audit_logs(
     with _db_conn(db_path, row_factory=sqlite3.Row) as conn:
         cursor = conn.cursor()
 
-        if mcp_server_id:
-            cursor.execute(
-                """
+        where, params = (
+            ("WHERE a\.mcp_server_id = ?", (mcp_server_id,)) if mcp_server_id else ("", ())
+        )
+        cursor.execute(
+            f"""
                 SELECT a.*, s.name as server_name
                 FROM backend_mcp_token_audit a
                 JOIN mcp_servers s ON a.mcp_server_id = s.id
-                WHERE a.mcp_server_id = ?
+            {where}
                 ORDER BY a.timestamp DESC
                 LIMIT ?
                 """,
-                (mcp_server_id, limit),
-            )
-        else:
-            cursor.execute(
-                """
-                SELECT a.*, s.name as server_name
-                FROM backend_mcp_token_audit a
-                JOIN mcp_servers s ON a.mcp_server_id = s.id
-                ORDER BY a.timestamp DESC
-                LIMIT ?
-                """,
-                (limit,),
-            )
+            (*params, limit),
+        )
 
         rows = cursor.fetchall()
 

@@ -68,6 +68,14 @@ def render_template(template_name: str, **context) -> HTMLResponse:
     return HTMLResponse(content=version_assets(html))
 
 
+def render_with_activity_window(template_name: str, active_page: str) -> HTMLResponse:
+    """A page that shows recent activity over the window set in the settings."""
+    from authmcp_gateway.settings_manager import get_settings_manager
+
+    window = get_settings_manager().get("ui", "mcp_activity_window_seconds", default=7200)
+    return render_template(template_name, active_page=active_page, activity_window_seconds=window)
+
+
 def api_error_handler(func: Callable) -> Callable:
     """Decorator for consistent error handling in admin API endpoints.
 
@@ -173,19 +181,7 @@ def _get_sidebar_nav(active_page: str = "") -> str:
 
 async def admin_dashboard(_: Request) -> HTMLResponse:
     """Admin dashboard page."""
-    from authmcp_gateway.settings_manager import get_settings_manager
-
-    settings_manager = get_settings_manager()
-    activity_window_seconds = settings_manager.get(
-        "ui",
-        "mcp_activity_window_seconds",
-        default=7200,
-    )
-    return render_template(
-        "admin/dashboard.html",
-        active_page="dashboard",
-        activity_window_seconds=activity_window_seconds,
-    )
+    return render_with_activity_window("admin/dashboard.html", "dashboard")
 
 
 async def admin_users(_: Request) -> HTMLResponse:

@@ -487,29 +487,7 @@ class McpAuthMiddleware:
                     logger.exception("JWT verification failed.")
                     token_payload = None
 
-        # Authorization checks
-        if is_gateway:
-            if not token_payload:
-                logger.info(
-                    "Unauthorized gateway call (JWT required). method=%s id=%s", method, request_id
-                )
-                self._log_security_event(
-                    get_request_ip(request),
-                    path,
-                    method,
-                    request_id,
-                    request.headers.get("user-agent"),
-                    auth_header,
-                )
-                resp = _unauthorized(
-                    self.mcp_public_url, self.oauth_scopes, address, _refusal(token)
-                )
-                await resp(scope, receive, send)
-                return
-        elif not token_payload and not trusted_ip:
-            # From the first message, as on the gateway path: a client decides
-            # from the answer to `initialize` whether it has to sign in.
-            logger.info("Unauthorized MCP call. method=%s id=%s", method, request_id)
+        async def refuse() -> None:
             self._log_security_event(
                 get_request_ip(request),
                 path,
@@ -520,6 +498,20 @@ class McpAuthMiddleware:
             )
             resp = _unauthorized(self.mcp_public_url, self.oauth_scopes, address, _refusal(token))
             await resp(scope, receive, send)
+
+        # Authorization checks
+        if is_gateway:
+            if not token_payload:
+                logger.info(
+                    "Unauthorized gateway call (JWT required). method=%s id=%s", method, request_id
+                )
+                await refuse()
+                return
+        elif not token_payload and not trusted_ip:
+            # From the first message, as on the gateway path: a client decides
+            # from the answer to `initialize` whether it has to sign in.
+            logger.info("Unauthorized MCP call. method=%s id=%s", method, request_id)
+            await refuse()
             return
 
         user_id = scope.get("state", {}).get("user_id")

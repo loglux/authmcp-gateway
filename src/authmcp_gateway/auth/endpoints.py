@@ -4,7 +4,6 @@ import base64
 import binascii
 import logging
 import sqlite3
-from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple, Type, TypeVar, Union
 
@@ -51,6 +50,7 @@ from .models import (
     UserResponse,
 )
 from .password import (
+    effective_password_policy,
     hash_password,
     validate_password_strength,
 )
@@ -87,30 +87,6 @@ def _get_token_ttl(config) -> Tuple[int, int]:
     access_ttl = settings.get("jwt", "access_token_expire_minutes", default=1440)
     refresh_ttl = settings.get("jwt", "refresh_token_expire_days", default=7)
     return access_ttl, refresh_ttl
-
-
-def _get_password_policy(config: AppConfig):
-    """Get effective password policy from settings manager if available."""
-    try:
-        settings = get_settings_manager()
-    except RuntimeError as exc:
-        logger.debug("Settings manager unavailable, using AppConfig password policy: %s", exc)
-        return config.auth
-    policy = settings.get("password_policy", default={}) or {}
-    return replace(
-        config.auth,
-        password_min_length=policy.get("min_length", config.auth.password_min_length),
-        password_require_uppercase=policy.get(
-            "require_uppercase", config.auth.password_require_uppercase
-        ),
-        password_require_lowercase=policy.get(
-            "require_lowercase", config.auth.password_require_lowercase
-        ),
-        password_require_digit=policy.get("require_digit", config.auth.password_require_digit),
-        password_require_special=policy.get(
-            "require_special", config.auth.password_require_special
-        ),
-    )
 
 
 def _parse_basic_auth(request: Request) -> Tuple[Optional[str], Optional[str]]:
@@ -265,7 +241,7 @@ async def register(request: Request) -> JSONResponse:
         return _too_many("Too many registration attempts. Please try again later.", wait)
 
     # Validate password strength
-    policy = _get_password_policy(config)
+    policy = effective_password_policy(config.auth)
     is_valid, error_msg = validate_password_strength(user_data.password, policy)
     if not is_valid:
         logger.warning("Registration failed: weak password for %s", user_data.username)

@@ -12,7 +12,7 @@ import sqlite3
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple, Union, cast
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, Union, cast
 
 import httpx
 
@@ -1055,19 +1055,24 @@ class McpProxy:
         if not servers:
             return []
 
-        tasks = [self._fetch_resources_from_server(s) for s in servers]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
+        return await self._gather(servers, self._fetch_resources_from_server, "resources")
 
-        all_resources: List[Dict[str, Any]] = []
-        for i, result in enumerate(results):
+    async def _gather(
+        self,
+        servers: List[Dict[str, Any]],
+        fetch: Callable[[Dict[str, Any]], Awaitable[List[Dict[str, Any]]]],
+        what: str,
+    ) -> List[Dict[str, Any]]:
+        """Ask every server at once; one that fails is left out."""
+        results = await asyncio.gather(*(fetch(s) for s in servers), return_exceptions=True)
+        items: List[Dict[str, Any]] = []
+        for server, result in zip(servers, results):
             if isinstance(result, BaseException):
-                logger.error(f"Failed to fetch resources from {servers[i]['name']}: {result}")
+                logger.error(f"Failed to fetch {what} from {server['name']}: {result}")
                 continue
-            if result:
-                all_resources.extend(result)
-
-        logger.info(f"Aggregated {len(all_resources)} resources from {len(servers)} servers")
-        return all_resources
+            items.extend(result or [])
+        logger.info(f"Aggregated {len(items)} {what} from {len(servers)} servers")
+        return items
 
     async def _fetch_resources_from_server(self, server: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Fetch resources list from a single backend."""
@@ -1222,19 +1227,7 @@ class McpProxy:
         if not servers:
             return []
 
-        tasks = [self._fetch_prompts_from_server(s) for s in servers]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-
-        all_prompts: List[Dict[str, Any]] = []
-        for i, result in enumerate(results):
-            if isinstance(result, BaseException):
-                logger.error(f"Failed to fetch prompts from {servers[i]['name']}: {result}")
-                continue
-            if result:
-                all_prompts.extend(result)
-
-        logger.info(f"Aggregated {len(all_prompts)} prompts from {len(servers)} servers")
-        return all_prompts
+        return await self._gather(servers, self._fetch_prompts_from_server, "prompts")
 
     async def _fetch_prompts_from_server(self, server: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Fetch prompts list from a single backend."""

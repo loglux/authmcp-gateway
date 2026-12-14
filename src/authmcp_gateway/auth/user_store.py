@@ -317,6 +317,15 @@ def create_user(
         return cast(int, cursor.lastrowid)
 
 
+def _find_user(db_path: str, column: str, value: Any) -> Optional[Dict[str, Any]]:
+    """The user whose *column* (a fixed name, never input) equals *value*."""
+    with get_db_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute(f"SELECT * FROM users WHERE {column} = ?", (value,))
+        row = cursor.fetchone()
+        return dict(row) if row else None
+
+
 def get_user_by_username(db_path: str, username: str) -> Optional[Dict[str, Any]]:
     """Get user by username.
 
@@ -327,11 +336,7 @@ def get_user_by_username(db_path: str, username: str) -> Optional[Dict[str, Any]
     Returns:
         Optional[Dict[str, Any]]: User data as dictionary, or None if not found
     """
-    with get_db_connection(db_path) as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT * FROM users WHERE username = ?", (username,))
-        row = cursor.fetchone()
-        return dict(row) if row else None
+    return _find_user(db_path, "username", username)
 
 
 def get_user_by_id(db_path: str, user_id: int) -> Optional[Dict[str, Any]]:
@@ -344,11 +349,7 @@ def get_user_by_id(db_path: str, user_id: int) -> Optional[Dict[str, Any]]:
     Returns:
         Optional[Dict[str, Any]]: User data as dictionary, or None if not found
     """
-    with get_db_connection(db_path) as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT * FROM users WHERE id = ?", (user_id,))
-        row = cursor.fetchone()
-        return dict(row) if row else None
+    return _find_user(db_path, "id", user_id)
 
 
 def get_active_user(db_path: str, user_id: int) -> Optional[Dict[str, Any]]:
@@ -560,35 +561,22 @@ def log_auth_event(
                 ),
             )
 
-        # Also log to file for debugging (optional)
-        logger = get_auth_logger()
-        log_auth_event_to_file(
-            logger=logger,
-            event_type=event_type,
-            user_id=user_id,
-            username=username,
-            ip_address=ip_address,
-            user_agent=user_agent,
-            success=success,
-            details=details,
-        )
-
     except Exception as e:
-        # Fallback to file logging if database fails
         import logging
 
         logging.error(f"Failed to log auth event to database: {e}")
-        logger = get_auth_logger()
-        log_auth_event_to_file(
-            logger=logger,
-            event_type=event_type,
-            user_id=user_id,
-            username=username,
-            ip_address=ip_address,
-            user_agent=user_agent,
-            success=success,
-            details=details,
-        )
+
+    # the file copy is written whether or not the database took the record
+    log_auth_event_to_file(
+        logger=get_auth_logger(),
+        event_type=event_type,
+        user_id=user_id,
+        username=username,
+        ip_address=ip_address,
+        user_agent=user_agent,
+        success=success,
+        details=details,
+    )
 
 
 def hash_token(token: str) -> str:
@@ -700,29 +688,18 @@ def get_auth_logs(
     with get_db_connection(db_path) as conn:
         cursor = conn.cursor()
 
-        if event_type:
-            cursor.execute(
-                """
+        where, params = ("WHERE event_type = ?", (event_type,)) if event_type else ("", ())
+        cursor.execute(
+            f"""
                 SELECT id, event_type, user_id, username, ip_address, user_agent,
                        success, details, timestamp as created_at
                 FROM auth_audit_log
-                WHERE event_type = ?
+            {where}
                 ORDER BY timestamp DESC
                 LIMIT ?
                 """,
-                (event_type, limit),
-            )
-        else:
-            cursor.execute(
-                """
-                SELECT id, event_type, user_id, username, ip_address, user_agent,
-                       success, details, timestamp as created_at
-                FROM auth_audit_log
-                ORDER BY timestamp DESC
-                LIMIT ?
-                """,
-                (limit,),
-            )
+            (*params, limit),
+        )
 
         return [dict(row) for row in cursor.fetchall()]
 

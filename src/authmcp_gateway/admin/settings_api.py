@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse
 
+from authmcp_gateway.admin.login import set_admin_cookie
 from authmcp_gateway.admin.routes import api_error_handler, get_config, render_template
 from authmcp_gateway.utils import get_request_ip
 
@@ -23,28 +24,31 @@ __all__ = [
 ]
 
 
-async def admin_settings(request: Request) -> HTMLResponse:
-    """Admin settings page with current user's access token."""
-    _config = get_config(request)
-    # Get current user from request state (set by AdminAuthMiddleware)
-    user_id = request.state.user_id
-    username = request.state.username
-    is_superuser = request.state.is_superuser
-
-    # Reuse stored token or rotate if needed
-    from authmcp_gateway.auth.token_service import format_expires_in, get_or_create_token
+def _admin_token(request: Request, action: str):
+    """The signed-in admin's current token, or with "rotate_token" a new one."""
+    from authmcp_gateway.auth import token_service
     from authmcp_gateway.auth.user_store import ADMIN
 
-    access_token, exp_dt = get_or_create_token(
+    _config = get_config(request)
+    # the user was put on the request by AdminAuthMiddleware
+    return getattr(token_service, action)(
         _config.auth.sqlite_path,
         ADMIN,
-        user_id,
-        username,
-        is_superuser,
+        request.state.user_id,
+        request.state.username,
+        request.state.is_superuser,
         _config.jwt,
         _config.jwt.admin_token_expire_minutes,
         current_token=request.cookies.get("admin_token"),
     )
+
+
+async def admin_settings(request: Request) -> HTMLResponse:
+    """Admin settings page with current user's access token."""
+    from authmcp_gateway.auth.token_service import format_expires_in
+
+    _config = get_config(request)
+    access_token, exp_dt = _admin_token(request, "get_or_create_token")
     token_expires_in = format_expires_in(exp_dt)
     if not token_expires_in:
         token_expires_in = format_expires_in(
@@ -65,23 +69,9 @@ async def admin_settings(request: Request) -> HTMLResponse:
 @api_error_handler
 async def api_admin_access_token(request: Request) -> JSONResponse:
     """API: Get current admin access token."""
-    _config = get_config(request)
-    user_id = request.state.user_id
-    username = request.state.username
-    is_superuser = request.state.is_superuser
-    from authmcp_gateway.auth.token_service import format_expires_in, get_or_create_token
-    from authmcp_gateway.auth.user_store import ADMIN
+    from authmcp_gateway.auth.token_service import format_expires_in
 
-    access_token, exp_dt = get_or_create_token(
-        _config.auth.sqlite_path,
-        ADMIN,
-        user_id,
-        username,
-        is_superuser,
-        _config.jwt,
-        _config.jwt.admin_token_expire_minutes,
-        current_token=request.cookies.get("admin_token"),
-    )
+    access_token, exp_dt = _admin_token(request, "get_or_create_token")
     token_expires_in = format_expires_in(exp_dt)
 
     return JSONResponse({"access_token": access_token, "token_expires_in": token_expires_in})
@@ -90,37 +80,13 @@ async def api_admin_access_token(request: Request) -> JSONResponse:
 @api_error_handler
 async def api_admin_rotate_token(request: Request) -> JSONResponse:
     """API: Rotate admin access token."""
-    _config = get_config(request)
-    user_id = request.state.user_id
-    username = request.state.username
-    is_superuser = request.state.is_superuser
-    from authmcp_gateway.auth.token_service import format_expires_in, rotate_token
-    from authmcp_gateway.auth.user_store import ADMIN
+    from authmcp_gateway.auth.token_service import format_expires_in
 
-    current_token = request.cookies.get("admin_token")
-    new_token, exp_dt = rotate_token(
-        _config.auth.sqlite_path,
-        ADMIN,
-        user_id,
-        username,
-        is_superuser,
-        _config.jwt,
-        _config.jwt.admin_token_expire_minutes,
-        current_token=current_token,
-    )
+    new_token, exp_dt = _admin_token(request, "rotate_token")
     token_expires_in = format_expires_in(exp_dt)
 
     response = JSONResponse({"access_token": new_token, "token_expires_in": token_expires_in})
-    is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-    response.set_cookie(
-        key="admin_token",
-        value=new_token,
-        path="/",
-        httponly=True,
-        secure=is_https,
-        samesite="lax",
-        max_age=_config.jwt.admin_token_expire_minutes * 60,
-    )
+    set_admin_cookie(response, request, get_config(request), new_token)
     return response
 
 

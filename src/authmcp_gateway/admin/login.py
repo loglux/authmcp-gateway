@@ -156,6 +156,20 @@ async def admin_login_page(request: Request) -> HTMLResponse:
     return HTMLResponse(version_assets(html))
 
 
+def set_admin_cookie(response: Response, request: Request, config, token: str) -> None:
+    """Give the browser the admin panel's access token."""
+    response.set_cookie(
+        key="admin_token",
+        value=token,
+        path="/",
+        httponly=True,
+        # Based on the current request, not on configuration
+        secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https",
+        samesite="lax",
+        max_age=config.jwt.admin_token_expire_minutes * 60,
+    )
+
+
 async def admin_login_api(request: Request) -> Response:
     """Process admin login."""
     config = request.app.state.config
@@ -228,20 +242,7 @@ async def admin_login_api(request: Request) -> Response:
         # Set cookie and return success
         response = JSONResponse({"success": True, "username": username})
 
-        # Determine if request is HTTPS
-        is_https = (
-            request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-        )
-
-        response.set_cookie(
-            key="admin_token",
-            value=access_token,
-            path="/",
-            httponly=True,
-            secure=is_https,  # Based on current request, not config
-            samesite="lax",
-            max_age=config.jwt.admin_token_expire_minutes * 60,
-        )
+        set_admin_cookie(response, request, config, access_token)
 
         return response
 

@@ -143,11 +143,12 @@ async def api_set_user_mcp_permission(request: Request) -> JSONResponse:
 @api_error_handler
 async def api_create_user(request: Request) -> JSONResponse:
     """Create new user (admin endpoint - bypasses allow_registration check)."""
-    import re
-
-    from authmcp_gateway.auth.password import hash_password
+    from authmcp_gateway.auth.password import (
+        effective_password_policy,
+        hash_password,
+        validate_password_strength,
+    )
     from authmcp_gateway.auth.user_store import create_user
-    from authmcp_gateway.settings_manager import get_settings_manager
 
     _config = get_config(request)
     body = await request.json()
@@ -162,43 +163,11 @@ async def api_create_user(request: Request) -> JSONResponse:
             {"error": "Username, email, and password are required"}, status_code=400
         )
 
-    # Validate password strength using dynamic settings
-    settings_manager = get_settings_manager()
-    password_policy = settings_manager.get("password_policy", default={})
-
-    min_length = password_policy.get("min_length", 8)
-    require_uppercase = password_policy.get("require_uppercase", True)
-    require_lowercase = password_policy.get("require_lowercase", True)
-    require_digit = password_policy.get("require_digit", True)
-    require_special = password_policy.get("require_special", False)
-
-    # Check minimum length
-    if len(password) < min_length:
-        return JSONResponse(
-            {"error": f"Password must be at least {min_length} characters long"}, status_code=400
-        )
-
-    # Check for uppercase letter
-    if require_uppercase and not re.search(r"[A-Z]", password):
-        return JSONResponse(
-            {"error": "Password must contain at least one uppercase letter"}, status_code=400
-        )
-
-    # Check for lowercase letter
-    if require_lowercase and not re.search(r"[a-z]", password):
-        return JSONResponse(
-            {"error": "Password must contain at least one lowercase letter"}, status_code=400
-        )
-
-    # Check for digit
-    if require_digit and not re.search(r"\d", password):
-        return JSONResponse({"error": "Password must contain at least one digit"}, status_code=400)
-
-    # Check for special character
-    if require_special and not re.search(r"[!@#$%^&*()_+\-=\[\]{};':\"\\|,.<>/?]", password):
-        return JSONResponse(
-            {"error": "Password must contain at least one special character"}, status_code=400
-        )
+    is_valid, error_msg = validate_password_strength(
+        password, effective_password_policy(_config.auth)
+    )
+    if not is_valid:
+        return JSONResponse({"error": error_msg}, status_code=400)
 
     # Hash password and create user
     password_hash = hash_password(password)
@@ -223,6 +192,14 @@ async def api_create_user(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=400)
 
 
+def _is_last_superuser(db_path: str, user_id: int) -> bool:
+    """Whether this user is a superuser and no other active one would be left."""
+    users = get_all_users(db_path)
+    if not any(u["id"] == user_id and u["is_superuser"] for u in users):
+        return False
+    return not any(u["is_superuser"] and u["is_active"] and u["id"] != user_id for u in users)
+
+
 @api_error_handler
 async def api_update_user_status(request: Request) -> Response:
     """Update user active status."""
@@ -233,18 +210,10 @@ async def api_update_user_status(request: Request) -> Response:
 
     # Safety check: prevent deactivating the last active superuser
     if not is_active:
-        users = get_all_users(_config.auth.sqlite_path)
-        user = next((u for u in users if u["id"] == user_id), None)
-
-        if user and user["is_superuser"]:
-            active_superusers = [
-                u for u in users if u["is_superuser"] and u["is_active"] and u["id"] != user_id
-            ]
-
-            if len(active_superusers) == 0:
-                return JSONResponse(
-                    {"error": "Cannot deactivate the last active superuser"}, status_code=400
-                )
+        if _is_last_superuser(_config.auth.sqlite_path, user_id):
+            return JSONResponse(
+                {"error": "Cannot deactivate the last active superuser"}, status_code=400
+            )
 
     update_user_status(_config.auth.sqlite_path, user_id, is_active)
     return Response(status_code=200)
@@ -267,18 +236,8 @@ async def api_delete_user(request: Request) -> JSONResponse:
     user_id = int(request.path_params["user_id"])
 
     # Safety check: prevent deleting the last active superuser
-    users = get_all_users(_config.auth.sqlite_path)
-    user = next((u for u in users if u["id"] == user_id), None)
-
-    if user and user["is_superuser"]:
-        active_superusers = [
-            u for u in users if u["is_superuser"] and u["is_active"] and u["id"] != user_id
-        ]
-
-        if len(active_superusers) == 0:
-            return JSONResponse(
-                {"error": "Cannot delete the last active superuser"}, status_code=400
-            )
+    if _is_last_superuser(_config.auth.sqlite_path, user_id):
+        return JSONResponse({"error": "Cannot delete the last active superuser"}, status_code=400)
 
     # Delete user
     success = delete_user(_config.auth.sqlite_path, user_id)

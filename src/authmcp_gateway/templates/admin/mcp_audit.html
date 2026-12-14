@@ -80,6 +80,14 @@
 <script>
 let currentResults = null;
 
+function postAudit(path, url, bearerToken) {
+    return fetch(path, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({url: url, bearer_token: bearerToken || null})
+    });
+}
+
 // Prevent browser autofill
 document.addEventListener('DOMContentLoaded', function() {
     // Clear fields on page load
@@ -104,16 +112,7 @@ async function runAudit() {
     document.getElementById('exportBtn').disabled = true;
     
     try {
-        const response = await fetch('/admin/api/run-mcp-audit', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                url: url,
-                bearer_token: bearerToken || null
-            })
-        });
+        const response = await postAudit('/admin/api/run-mcp-audit', url, bearerToken);
         
         if (!response.ok) {
             const error = await response.json();
@@ -229,16 +228,7 @@ async function exportResults() {
     const bearerToken = document.getElementById('bearer_token').value.trim();
     
     try {
-        const response = await fetch('/admin/api/export-mcp-audit', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                url: url,
-                bearer_token: bearerToken || null
-            })
-        });
+        const response = await postAudit('/admin/api/export-mcp-audit', url, bearerToken);
         
         if (!response.ok) {
             throw new Error('Export failed');
