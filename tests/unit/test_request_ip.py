@@ -65,3 +65,10 @@ def test_the_nginx_example_passes_what_the_gateway_reads():
 
     assert "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;" in example
     assert "proxy_set_header X-Real-IP $remote_addr;" in example
+
+
+@pytest.mark.parametrize(
+    "peer", ["127.0.0.1", "::1", "10.1.2.3", "172.22.0.1", "::ffff:192.168.10.1"]
+)
+def test_a_proxy_on_this_host_or_the_local_network_is_believed(peer):
+    assert get_request_ip(_request(peer, x_forwarded_for=INTERNET)) == INTERNET

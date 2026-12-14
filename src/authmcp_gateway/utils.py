@@ -62,6 +62,20 @@ def validate_scopes(
 # proxy on this host or the local network".
 _trusted_proxies: Tuple[IPv4Network | IPv6Network, ...] = ()
 
+# This host and the local network (RFC 1918 and RFC 4193). Spelled out because
+# ipaddress' is_private also covers documentation and other special ranges.
+_LOCAL_NETWORKS = tuple(
+    ip_network(item)
+    for item in (
+        "127.0.0.0/8",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "::1/128",
+        "fc00::/7",
+    )
+)
+
 
 def configure_trusted_proxies(addresses: Iterable[str]) -> None:
     """Set the reverse proxies whose forwarding headers are believed.
@@ -78,22 +92,21 @@ def configure_trusted_proxies(addresses: Iterable[str]) -> None:
 
 def _address(value: str) -> Optional[IPv4Address | IPv6Address]:
     try:
-        return ip_address(value.strip())
+        address = ip_address(value.strip())
     except ValueError:
         return None
+    # a dual-stack socket reports an IPv4 caller as ::ffff:a.b.c.d
+    return getattr(address, "ipv4_mapped", None) or address
 
 
-def _is_named_proxy(value: str) -> bool:
+def _within(value: str, networks: Iterable[IPv4Network | IPv6Network]) -> bool:
     address = _address(value)
-    return address is not None and any(address in network for network in _trusted_proxies)
+    return address is not None and any(address in network for network in networks)
 
 
 def _is_proxy(peer: str) -> bool:
     """Whether the other end of the connection may say who the client is."""
-    if _trusted_proxies:
-        return _is_named_proxy(peer)
-    address = _address(peer)
-    return address is not None and (address.is_loopback or address.is_private)
+    return _within(peer, _trusted_proxies or _LOCAL_NETWORKS)
 
 
 def get_request_ip(request: Optional[Request]) -> Optional[str]:
@@ -122,6 +135,6 @@ def get_request_ip(request: Optional[Request]) -> Optional[str]:
     for entry in reversed(forwarded.split(",")):
         if _address(entry) is None:
             break
-        if not _is_named_proxy(entry):
+        if not _within(entry, _trusted_proxies):
             return entry.strip()
     return peer
