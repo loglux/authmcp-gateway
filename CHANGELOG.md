@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.4] - 2026-12-14
+
+### Security
+- Fetching a client's metadata document could be steered inside the network:
+  shared address space (`100.64.0.0/10`, used by Tailscale) passed the check,
+  and the name was resolved again for the connection. Now only public addresses
+  are accepted and the connection goes to the address that was checked.
+- The document is read up to 64 KB (before: 1 MB, checked after downloading),
+  and a `client_id` with `.` or `..` path segments is refused.
+
 ## [1.5.3] - 2026-12-14
 
 ### Changed
