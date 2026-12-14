@@ -2,14 +2,14 @@
 
 import base64
 import binascii
-import json
 import logging
 import sqlite3
 from dataclasses import replace
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple, Type, TypeVar, Union
 
 import jwt
+from pydantic import BaseModel
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -17,7 +17,7 @@ from authmcp_gateway.auth.signin import (
     DISABLED,
     INVALID,
     check_password,
-    record_sign_in,
+    record_auth_event,
     retry_after,
 )
 from authmcp_gateway.auth.token_service import store_access_token
@@ -62,12 +62,13 @@ from .user_store import (
     get_user_by_username,
     hash_token,
     is_token_blacklisted,
-    log_auth_event,
     update_last_login,
     verify_refresh_token,
 )
 
 logger = logging.getLogger(__name__)
+
+_Body = TypeVar("_Body", bound=BaseModel)
 
 
 def _get_token_ttl(config) -> Tuple[int, int]:
@@ -140,18 +141,6 @@ def _too_many(detail: str, wait: int) -> JSONResponse:
     )
 
 
-def _get_user_agent(request: Request) -> Optional[str]:
-    """Extract user agent from request.
-
-    Args:
-        request: Starlette request
-
-    Returns:
-        Optional[str]: User agent string or None
-    """
-    return request.headers.get("user-agent")
-
-
 def _extract_token(request: Request) -> Optional[str]:
     """Extract bearer token from Authorization header.
 
@@ -184,6 +173,66 @@ def _error_response(
     return JSONResponse(status_code=status_code, content=error.model_dump())
 
 
+async def _read_body(request: Request, model: Type[_Body], what: str) -> Union[_Body, JSONResponse]:
+    """The request's JSON body as *model*, or the 400 to answer with."""
+    try:
+        return model(**await request.json())
+    except ValueError as e:
+        # pydantic's ValidationError and a JSON parse error are both ValueError
+        logger.warning("%s validation error: %s", what.capitalize(), e)
+        return _error_response(400, f"Validation error: {e}", "VALIDATION_ERROR")
+    except TypeError as e:
+        # a body that is not an object cannot be unpacked into the model
+        logger.error("Failed to parse %s request: %s", what, e)
+        return _error_response(400, "Invalid request body", "INVALID_REQUEST")
+
+
+def _oauth_error(error: str, description: str, status: int = 400) -> JSONResponse:
+    """An error answer of the OAuth endpoints (RFC 6749 section 5.2)."""
+    return JSONResponse(
+        status_code=status, content={"error": error, "error_description": description}
+    )
+
+
+def _save_refresh_token(db_path: str, user_id: int, refresh_token: str, **bound: Any) -> None:
+    """Keep the hash of a refresh token until it expires; *bound* is what it is tied to."""
+    claims = decode_token_unsafe(refresh_token)
+    if not claims or "exp" not in claims:
+        raise ValueError("Invalid refresh token payload")
+    refresh_tokens.save(
+        db_path=db_path,
+        user_id=user_id,
+        token_hash=hash_token(refresh_token),
+        expires_at=datetime.fromtimestamp(claims["exp"], tz=timezone.utc),
+        **bound,
+    )
+
+
+def _keep_session(
+    db_path: str, user_id: int, access_token: str, refresh_token: str, **bound: Any
+) -> datetime:
+    """Record a newly issued token pair and return when the access token expires."""
+    _save_refresh_token(db_path, user_id, refresh_token, access_token=access_token, **bound)
+    return store_access_token(db_path, USER, user_id, access_token)
+
+
+def _note_client_token(
+    config: AppConfig, client_id: Optional[str], access_token: str, expires_at: datetime
+) -> None:
+    """Show on the OAuth Clients page when the client was last given a token."""
+    if not client_id:
+        return
+    try:
+        issued_at = datetime.fromtimestamp(
+            decode_token_unsafe(access_token)["iat"], tz=timezone.utc
+        )
+        update_oauth_client_token_meta(
+            config.auth.sqlite_path, client_id, issued_at.isoformat(), expires_at.isoformat()
+        )
+    except sqlite3.Error as e:
+        logger.debug(f"Failed to update client token meta: {e}")
+
+
 async def register(request: Request) -> JSONResponse:
     """POST /auth/register - Register new user.
 
@@ -201,19 +250,9 @@ async def register(request: Request) -> JSONResponse:
         logger.warning("Registration attempt blocked: registration disabled")
         return _error_response(403, "Registration is disabled", "REGISTRATION_DISABLED")
 
-    # Parse request body
-    try:
-        body = await request.json()
-        user_data = UserRegisterRequest(**body)
-    except ValueError as e:
-        # Pydantic ValidationError is a subclass of ValueError; bare json
-        # parse errors are JSONDecodeError (also a subclass of ValueError).
-        logger.warning("Registration validation error: %s", str(e))
-        return _error_response(400, f"Validation error: {str(e)}", "VALIDATION_ERROR")
-    except (json.JSONDecodeError, TypeError) as e:
-        # Non-JSON body or non-dict payload that breaks **body unpacking.
-        logger.error("Failed to parse registration request: %s", str(e))
-        return _error_response(400, "Invalid request body", "INVALID_REQUEST")
+    user_data = await _read_body(request, UserRegisterRequest, "registration")
+    if isinstance(user_data, JSONResponse):
+        return user_data
 
     wait = retry_after(
         config,
@@ -270,14 +309,8 @@ async def register(request: Request) -> JSONResponse:
         return _error_response(500, "Internal server error", "INTERNAL_ERROR")
 
     # Log event
-    log_auth_event(
-        db_path=db_path,
-        event_type="register",
-        user_id=user_id,
-        username=user_data.username,
-        ip_address=get_request_ip(request),
-        user_agent=_get_user_agent(request),
-        success=True,
+    record_auth_event(
+        db_path, request, "register", user_data.username, "", user={"id": user_id}, success=True
     )
 
     # Get created user
@@ -314,16 +347,9 @@ async def login(request: Request) -> JSONResponse:
     config = request.app.state.config
     db_path = config.auth.sqlite_path
 
-    # Parse request body
-    try:
-        body = await request.json()
-        login_data = UserLoginRequest(**body)
-    except ValueError as e:
-        logger.warning("Login validation error: %s", str(e))
-        return _error_response(400, f"Validation error: {str(e)}", "VALIDATION_ERROR")
-    except (json.JSONDecodeError, TypeError) as e:
-        logger.error("Failed to parse login request: %s", str(e))
-        return _error_response(400, "Invalid request body", "INVALID_REQUEST")
+    login_data = await _read_body(request, UserLoginRequest, "login")
+    if isinstance(login_data, JSONResponse):
+        return login_data
 
     wait = retry_after(config, request, "login")
     if wait is not None:
@@ -333,11 +359,13 @@ async def login(request: Request) -> JSONResponse:
     user = check.user
     if check.problem == INVALID:
         logger.warning("Login failed: invalid credentials - '%s'", login_data.username)
-        record_sign_in(db_path, request, "login", login_data.username, "Invalid credentials", user)
+        record_auth_event(
+            db_path, request, "login", login_data.username, "Invalid credentials", user
+        )
         return _error_response(401, "Invalid username or password", "INVALID_CREDENTIALS")
     if check.problem == DISABLED:
         logger.warning("Login failed: user '%s' is disabled", login_data.username)
-        record_sign_in(db_path, request, "login", login_data.username, "Account disabled", user)
+        record_auth_event(db_path, request, "login", login_data.username, "Account disabled", user)
         return _error_response(403, "Account is disabled", "ACCOUNT_DISABLED")
 
     # Create access and refresh tokens with dynamic TTL from settings
@@ -364,23 +392,8 @@ async def login(request: Request) -> JSONResponse:
         logger.exception("Failed to save access token for user '%s'", login_data.username)
         return _error_response(500, "Failed to save access token", "TOKEN_SAVE_ERROR")
 
-    # Hash and save refresh token
-    refresh_token_hash = hash_token(refresh_token)
     try:
-        # Calculate expiration from token
-        refresh_payload = decode_token_unsafe(refresh_token)
-        if not refresh_payload or "exp" not in refresh_payload:
-            raise ValueError("Invalid refresh token payload")
-
-        expires_at = datetime.fromtimestamp(refresh_payload["exp"], tz=timezone.utc)
-
-        refresh_tokens.save(
-            db_path=db_path,
-            user_id=user["id"],
-            token_hash=refresh_token_hash,
-            expires_at=expires_at,
-            access_token=access_token,
-        )
+        _save_refresh_token(db_path, user["id"], refresh_token, access_token=access_token)
     except (jwt.PyJWTError, sqlite3.Error, ValueError):
         # ValueError covers the explicit raise on missing 'exp' in payload above.
         logger.exception("Failed to save refresh token for user '%s'", login_data.username)
@@ -394,15 +407,7 @@ async def login(request: Request) -> JSONResponse:
         # Non-critical, continue
 
     # Log successful login
-    log_auth_event(
-        db_path=db_path,
-        event_type="login",
-        user_id=user["id"],
-        username=user["username"],
-        ip_address=get_request_ip(request),
-        user_agent=_get_user_agent(request),
-        success=True,
-    )
+    record_auth_event(db_path, request, "login", user["username"], "", user=user, success=True)
 
     # Return token response
     response = TokenResponse(
@@ -428,16 +433,9 @@ async def refresh(request: Request) -> JSONResponse:
     config = request.app.state.config
     db_path = config.auth.sqlite_path
 
-    # Parse request body
-    try:
-        body = await request.json()
-        refresh_data = RefreshTokenRequest(**body)
-    except ValueError as e:
-        logger.warning("Refresh validation error: %s", str(e))
-        return _error_response(400, f"Validation error: {str(e)}", "VALIDATION_ERROR")
-    except (json.JSONDecodeError, TypeError) as e:
-        logger.error("Failed to parse refresh request: %s", str(e))
-        return _error_response(400, "Invalid request body", "INVALID_REQUEST")
+    refresh_data = await _read_body(request, RefreshTokenRequest, "refresh")
+    if isinstance(refresh_data, JSONResponse):
+        return refresh_data
 
     # Hash refresh token
     refresh_token_hash = hash_token(refresh_data.refresh_token)
@@ -509,14 +507,8 @@ async def refresh(request: Request) -> JSONResponse:
         return _error_response(500, "Failed to save access token", "TOKEN_SAVE_ERROR")
 
     # Log event
-    log_auth_event(
-        db_path=db_path,
-        event_type="token_refresh",
-        user_id=user["id"],
-        username=user["username"],
-        ip_address=get_request_ip(request),
-        user_agent=_get_user_agent(request),
-        success=True,
+    record_auth_event(
+        db_path, request, "token_refresh", user["username"], "", user=user, success=True
     )
 
     # Return new access token
@@ -543,16 +535,9 @@ async def logout(request: Request) -> JSONResponse:
     config = request.app.state.config
     db_path = config.auth.sqlite_path
 
-    # Parse request body
-    try:
-        body = await request.json()
-        logout_data = LogoutRequest(**body)
-    except ValueError as e:
-        logger.warning("Logout validation error: %s", str(e))
-        return _error_response(400, f"Validation error: {str(e)}", "VALIDATION_ERROR")
-    except (json.JSONDecodeError, TypeError) as e:
-        logger.error("Failed to parse logout request: %s", str(e))
-        return _error_response(400, "Invalid request body", "INVALID_REQUEST")
+    logout_data = await _read_body(request, LogoutRequest, "logout")
+    if isinstance(logout_data, JSONResponse):
+        return logout_data
 
     # Verify access token signature/expiry before processing logout
     try:
@@ -599,13 +584,8 @@ async def logout(request: Request) -> JSONResponse:
     # Log event
     try:
         user_id_int = int(user_id) if user_id else None
-        log_auth_event(
-            db_path=db_path,
-            event_type="logout",
-            user_id=user_id_int,
-            ip_address=get_request_ip(request),
-            user_agent=_get_user_agent(request),
-            success=True,
+        record_auth_event(
+            db_path, request, "logout", None, "", user={"id": user_id_int}, success=True
         )
     except (sqlite3.Error, OSError) as e:
         # log_auth_event writes to SQLite + file logger; either may fail.
@@ -721,13 +701,7 @@ def _authenticate_client(
         if not verify_client_secret(registered_client, data.get("client_secret")):
             return JSONResponse(status_code=401, content=refusal)
     elif method != "none":
-        return JSONResponse(
-            status_code=400,
-            content={
-                "error": "invalid_request",
-                "error_description": f"Unsupported token_endpoint_auth_method: {method}",
-            },
-        )
+        return _oauth_error("invalid_request", f"Unsupported token_endpoint_auth_method: {method}")
     return None
 
 
@@ -770,13 +744,7 @@ async def oauth_token(request: Request) -> JSONResponse:
         logger.debug(f"DB path: {config.auth.sqlite_path}")
 
         if not grant_type:
-            return JSONResponse(
-                status_code=400,
-                content={
-                    "error": "invalid_request",
-                    "error_description": "Missing grant_type parameter",
-                },
-            )
+            return _oauth_error("invalid_request", "Missing grant_type parameter")
 
         # Handle password grant (login)
         if grant_type == "password":
@@ -787,13 +755,7 @@ async def oauth_token(request: Request) -> JSONResponse:
             logger.debug(f"OAuth login attempt: username={username}")
 
             if not username or not password:
-                return JSONResponse(
-                    status_code=400,
-                    content={
-                        "error": "invalid_request",
-                        "error_description": "Missing username or password",
-                    },
-                )
+                return _oauth_error("invalid_request", "Missing username or password")
 
             # Rate limiting check
             wait = retry_after(config, request, "oauth_login")
@@ -813,7 +775,7 @@ async def oauth_token(request: Request) -> JSONResponse:
             if check.problem:
                 reason = "invalid credentials" if check.problem == INVALID else "account disabled"
                 logger.warning(f"OAuth login failed: {reason} - {username}")
-                record_sign_in(
+                record_auth_event(
                     config.auth.sqlite_path,
                     request,
                     "mcp_oauth_error",
@@ -821,16 +783,13 @@ async def oauth_token(request: Request) -> JSONResponse:
                     f"Password grant: {reason}",
                     user,
                 )
-                return JSONResponse(
-                    status_code=400,
-                    content={
-                        "error": "invalid_grant",
-                        "error_description": (
-                            "Invalid username or password"
-                            if check.problem == INVALID
-                            else "User account is disabled"
-                        ),
-                    },
+                return _oauth_error(
+                    "invalid_grant",
+                    (
+                        "Invalid username or password"
+                        if check.problem == INVALID
+                        else "User account is disabled"
+                    ),
                 )
 
             # Create tokens with dynamic TTL from settings
@@ -845,39 +804,26 @@ async def oauth_token(request: Request) -> JSONResponse:
             )
             refresh_token = create_refresh_token(user["id"], config.jwt, expire_days=refresh_ttl)
 
-            # Save refresh token (hash full token, consistent with /auth/login)
-
-            refresh_hash = hash_token(refresh_token)
-            refresh_payload = decode_token_unsafe(refresh_token)
-            expires_at = datetime.fromtimestamp(refresh_payload["exp"], tz=timezone.utc)
-
-            refresh_tokens.save(
+            access_expires_at = _keep_session(
                 config.auth.sqlite_path,
                 user["id"],
-                refresh_hash,
-                expires_at,
+                access_token,
+                refresh_token,
                 client_id=client_id,
-                access_token=access_token,
             )
-
-            access_expires_at = store_access_token(
-                config.auth.sqlite_path, USER, user["id"], access_token
-            )
-            access_payload = decode_token_unsafe(access_token)
 
             # Update last login
             update_last_login(config.auth.sqlite_path, user["id"])
 
             # Log success
-            log_auth_event(
+            record_auth_event(
                 config.auth.sqlite_path,
+                request,
                 "mcp_oauth_token",
-                user["id"],
                 username,
-                get_request_ip(request),
-                request.headers.get("user-agent"),
-                True,
                 "Token issued via password grant",
+                user=user,
+                success=True,
             )
 
             logger.info(f"OAuth login successful: {username}")
@@ -902,35 +848,17 @@ async def oauth_token(request: Request) -> JSONResponse:
             )
 
             if not refresh_token_value:
-                return JSONResponse(
-                    status_code=400,
-                    content={
-                        "error": "invalid_request",
-                        "error_description": "Missing refresh_token parameter",
-                    },
-                )
+                return _oauth_error("invalid_request", "Missing refresh_token parameter")
 
             # Verify refresh token
             try:
                 verify_token(refresh_token_value, "refresh", config.jwt)
             except jwt.ExpiredSignatureError:
                 logger.warning("OAuth refresh failed: token expired")
-                return JSONResponse(
-                    status_code=400,
-                    content={
-                        "error": "invalid_grant",
-                        "error_description": "Refresh token expired",
-                    },
-                )
+                return _oauth_error("invalid_grant", "Refresh token expired")
             except jwt.InvalidTokenError as e:
                 logger.error(f"OAuth refresh failed: {e}")
-                return JSONResponse(
-                    status_code=400,
-                    content={
-                        "error": "invalid_grant",
-                        "error_description": "Invalid refresh token",
-                    },
-                )
+                return _oauth_error("invalid_grant", "Invalid refresh token")
 
             # Verify refresh token is not revoked (hash full token, consistent with /auth/login)
             refresh_hash = hash_token(refresh_token_value)
@@ -940,24 +868,12 @@ async def oauth_token(request: Request) -> JSONResponse:
 
             if not user_id:
                 logger.warning("OAuth refresh failed: token revoked or not found")
-                return JSONResponse(
-                    status_code=400,
-                    content={
-                        "error": "invalid_grant",
-                        "error_description": "Refresh token revoked or invalid",
-                    },
-                )
+                return _oauth_error("invalid_grant", "Refresh token revoked or invalid")
 
             # Get user info
             user = get_user_by_id(config.auth.sqlite_path, user_id)
             if not user or not user["is_active"]:
-                return JSONResponse(
-                    status_code=400,
-                    content={
-                        "error": "invalid_grant",
-                        "error_description": "User not found or inactive",
-                    },
-                )
+                return _oauth_error("invalid_grant", "User not found or inactive")
 
             assert record is not None  # a user id came from it
             refresh_client_id = data.get("client_id") or _parse_basic_auth(request)[0]
@@ -977,16 +893,14 @@ async def oauth_token(request: Request) -> JSONResponse:
             try:
                 family_id = refresh_tokens.exchange(config.auth.sqlite_path, record)
             except refresh_tokens.TokenReused:
-                log_auth_event(
+                record_auth_event(
                     config.auth.sqlite_path,
+                    request,
                     "refresh_token_reused",
-                    user_id=user["id"],
-                    username=user["username"],
-                    ip_address=get_request_ip(request),
-                    user_agent=request.headers.get("user-agent"),
-                    success=False,
-                    details="Spent refresh token presented again; sign-in revoked. "
+                    user["username"],
+                    "Spent refresh token presented again; sign-in revoked. "
                     f"client_id={refresh_client_id or ''}",
+                    user=user,
                 )
                 return _invalid_grant("Refresh token was already used")
             if family_id is None:
@@ -1004,33 +918,16 @@ async def oauth_token(request: Request) -> JSONResponse:
                 audience=record.get("audience"),
             )
             new_refresh_token = create_refresh_token(user["id"], config.jwt, refresh_ttl)
-            new_claims = decode_token_unsafe(new_refresh_token)
-            refresh_tokens.save(
+            access_expires_at = _keep_session(
                 config.auth.sqlite_path,
                 user["id"],
-                hash_token(new_refresh_token),
-                datetime.fromtimestamp(new_claims["exp"], tz=timezone.utc),
+                new_access_token,
+                new_refresh_token,
                 client_id=bound_to or refresh_client_id,
                 audience=record.get("audience"),
                 family_id=family_id,
-                access_token=new_access_token,
             )
-
-            access_expires_at = store_access_token(
-                config.auth.sqlite_path, USER, user["id"], new_access_token
-            )
-            access_payload = decode_token_unsafe(new_access_token)
-            try:
-                if refresh_client_id:
-                    issued_at = datetime.fromtimestamp(access_payload["iat"], tz=timezone.utc)
-                    update_oauth_client_token_meta(
-                        config.auth.sqlite_path,
-                        refresh_client_id,
-                        issued_at.isoformat(),
-                        access_expires_at.isoformat(),
-                    )
-            except sqlite3.Error as e:
-                logger.debug(f"Failed to update client token meta: {e}")
+            _note_client_token(config, refresh_client_id, new_access_token, access_expires_at)
 
             logger.info(f"OAuth token refreshed for user: {user['username']}")
 
@@ -1055,37 +952,21 @@ async def oauth_token(request: Request) -> JSONResponse:
             code_verifier = data.get("code_verifier")  # PKCE
 
             if not code:
-                return JSONResponse(
-                    status_code=400,
-                    content={
-                        "error": "invalid_request",
-                        "error_description": "Missing code parameter",
-                    },
-                )
+                return _oauth_error("invalid_request", "Missing code parameter")
 
             # Validate client — seamless approach:
             # 1. Known DCR client → strict auth (secret, redirect_uri)
             # 2. URL-based client_id → accept (public client, PKCE protects the flow)
             # 3. Unknown non-URL → reject
             if not client_id or not redirect_uri:
-                return JSONResponse(
-                    status_code=400,
-                    content={
-                        "error": "invalid_request",
-                        "error_description": "Missing client_id or redirect_uri",
-                    },
-                )
+                return _oauth_error("invalid_request", "Missing client_id or redirect_uri")
 
             registered_client = get_oauth_client_by_client_id(config.auth.sqlite_path, client_id)
             if registered_client:
                 # DCR-registered: strict validation
                 if not is_redirect_uri_allowed(registered_client, redirect_uri):
-                    return JSONResponse(
-                        status_code=400,
-                        content={
-                            "error": "invalid_request",
-                            "error_description": "redirect_uri not registered for this client",
-                        },
+                    return _oauth_error(
+                        "invalid_request", "redirect_uri not registered for this client"
                     )
                 refused = _authenticate_client(request, data, registered_client, client_id)
                 if refused:
@@ -1096,13 +977,7 @@ async def oauth_token(request: Request) -> JSONResponse:
 
                 parsed_cid = urlparse(client_id)
                 if not (parsed_cid.scheme in ("http", "https") and parsed_cid.netloc):
-                    return JSONResponse(
-                        status_code=401,
-                        content={
-                            "error": "invalid_client",
-                            "error_description": "Unknown client_id",
-                        },
-                    )
+                    return _oauth_error("invalid_client", "Unknown client_id", status=401)
 
             # Verify authorization code and get user info
             code_info = verify_authorization_code(
@@ -1115,41 +990,28 @@ async def oauth_token(request: Request) -> JSONResponse:
 
             if not code_info:
                 logger.warning("Invalid or expired authorization code")
-                log_auth_event(
+                record_auth_event(
                     config.auth.sqlite_path,
+                    request,
                     "mcp_oauth_error",
-                    username=None,
-                    ip_address=get_request_ip(request),
-                    user_agent=request.headers.get("user-agent"),
-                    success=False,
-                    details=f"Token exchange failed (invalid code). client_id={client_id or ''} redirect_uri={redirect_uri or ''}",
+                    None,
+                    f"Token exchange failed (invalid code). client_id={client_id or ''} redirect_uri={redirect_uri or ''}",
                 )
-                return JSONResponse(
-                    status_code=400,
-                    content={
-                        "error": "invalid_grant",
-                        "error_description": "Invalid or expired authorization code",
-                    },
-                )
+                return _oauth_error("invalid_grant", "Invalid or expired authorization code")
 
             # Get user
             user = get_user_by_id(config.auth.sqlite_path, code_info["user_id"])
             if not user:
                 logger.error(f"User not found for id {code_info['user_id']}")
-                log_auth_event(
+                record_auth_event(
                     config.auth.sqlite_path,
+                    request,
                     "mcp_oauth_error",
-                    user_id=code_info.get("user_id"),
-                    username=None,
-                    ip_address=get_request_ip(request),
-                    user_agent=request.headers.get("user-agent"),
-                    success=False,
-                    details=f"Token exchange failed (user not found). client_id={client_id or ''} redirect_uri={redirect_uri or ''}",
+                    None,
+                    f"Token exchange failed (user not found). client_id={client_id or ''} redirect_uri={redirect_uri or ''}",
+                    user={"id": code_info.get("user_id")},
                 )
-                return JSONResponse(
-                    status_code=400,
-                    content={"error": "invalid_grant", "error_description": "User not found"},
-                )
+                return _oauth_error("invalid_grant", "User not found")
 
             # Generate tokens with dynamic TTL from settings
             access_ttl, refresh_ttl = _get_token_ttl(config)
@@ -1201,51 +1063,28 @@ async def oauth_token(request: Request) -> JSONResponse:
                         expire_minutes=access_ttl,
                     )
 
-            # Save refresh token (hash full token, consistent with /auth/login)
-
-            refresh_hash = hash_token(refresh_token)
-            refresh_payload = decode_token_unsafe(refresh_token)
-            expires_at = datetime.fromtimestamp(refresh_payload["exp"], tz=timezone.utc)
-
-            refresh_tokens.save(
+            access_expires_at = _keep_session(
                 config.auth.sqlite_path,
                 user["id"],
-                refresh_hash,
-                expires_at,
+                access_token,
+                refresh_token,
                 client_id=client_id,
                 audience=code_info.get("resource"),
-                access_token=access_token,
             )
-
-            access_expires_at = store_access_token(
-                config.auth.sqlite_path, USER, user["id"], access_token
-            )
-            access_payload = decode_token_unsafe(access_token)
-            try:
-                if client_id:
-                    issued_at = datetime.fromtimestamp(access_payload["iat"], tz=timezone.utc)
-                    update_oauth_client_token_meta(
-                        config.auth.sqlite_path,
-                        client_id,
-                        issued_at.isoformat(),
-                        access_expires_at.isoformat(),
-                    )
-            except sqlite3.Error as e:
-                logger.debug(f"Failed to update client token meta: {e}")
+            _note_client_token(config, client_id, access_token, access_expires_at)
 
             # Update last login
             update_last_login(config.auth.sqlite_path, user["id"])
 
             # Log success
-            log_auth_event(
+            record_auth_event(
                 config.auth.sqlite_path,
+                request,
                 "mcp_oauth_token",
-                user["id"],
                 user["username"],
-                get_request_ip(request),
-                request.headers.get("user-agent"),
-                True,
                 f"Token issued via auth code. client_id={client_id or ''} redirect_uri={redirect_uri or ''}",
+                user=user,
+                success=True,
             )
 
             logger.info(f"OAuth authorization code flow successful: {user['username']}")
@@ -1254,12 +1093,8 @@ async def oauth_token(request: Request) -> JSONResponse:
             return JSONResponse(status_code=200, content=response_content)
 
         else:
-            return JSONResponse(
-                status_code=400,
-                content={
-                    "error": "unsupported_grant_type",
-                    "error_description": f"Grant type '{grant_type}' is not supported",
-                },
+            return _oauth_error(
+                "unsupported_grant_type", f"Grant type '{grant_type}' is not supported"
             )
 
     except Exception as e:  # noqa: BLE001 — outer last-resort for /oauth/token
@@ -1269,7 +1104,4 @@ async def oauth_token(request: Request) -> JSONResponse:
         # known failure modes; this is the genuine "log + 500" backstop so
         # we never leak a Python traceback to OAuth clients.
         logger.exception(f"OAuth token endpoint error: {e}")
-        return JSONResponse(
-            status_code=500,
-            content={"error": "server_error", "error_description": "Internal server error"},
-        )
+        return _oauth_error("server_error", "Internal server error", status=500)

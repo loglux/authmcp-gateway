@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional, Tuple
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from ..utils import get_request_ip, validate_scopes
+from ..utils import validate_scopes
 from .client_store import (
     create_oauth_client,
     delete_oauth_client,
@@ -16,8 +16,7 @@ from .client_store import (
 )
 from .models import ClientRegistrationRequest, ClientRegistrationResponse, ErrorResponse
 from .redirect_uri import redirect_uri_problem
-from .signin import retry_after
-from .user_store import log_auth_event
+from .signin import record_auth_event, retry_after
 
 logger = logging.getLogger(__name__)
 
@@ -174,13 +173,13 @@ async def register_client(request: Request) -> JSONResponse:
         registration_client_uri_base=registration_client_uri_base,
     )
 
-    log_auth_event(
-        db_path=config.auth.sqlite_path,
-        event_type="dcr_register",
-        ip_address=get_request_ip(request),
-        user_agent=request.headers.get("user-agent"),
+    record_auth_event(
+        config.auth.sqlite_path,
+        request,
+        "dcr_register",
+        None,
+        f"client_id={base['client_id']}",
         success=True,
-        details=f"client_id={base['client_id']}",
     )
 
     return _registration_response(base, metadata, status_code=201)
@@ -271,13 +270,8 @@ async def update_client(request: Request) -> JSONResponse:
         "client_secret_expires_at": 0,
     }
 
-    log_auth_event(
-        db_path=config.auth.sqlite_path,
-        event_type="dcr_update",
-        ip_address=get_request_ip(request),
-        user_agent=request.headers.get("user-agent"),
-        success=True,
-        details=f"client_id={client_id}",
+    record_auth_event(
+        config.auth.sqlite_path, request, "dcr_update", None, f"client_id={client_id}", success=True
     )
 
     return _registration_response(base, metadata)
@@ -298,13 +292,8 @@ async def delete_client(request: Request) -> JSONResponse:
     if not deleted:
         return _error_response(404, "Client not found", "NOT_FOUND")
 
-    log_auth_event(
-        db_path=config.auth.sqlite_path,
-        event_type="dcr_delete",
-        ip_address=get_request_ip(request),
-        user_agent=request.headers.get("user-agent"),
-        success=True,
-        details=f"client_id={client_id}",
+    record_auth_event(
+        config.auth.sqlite_path, request, "dcr_delete", None, f"client_id={client_id}", success=True
     )
 
     return JSONResponse(status_code=204, content={})

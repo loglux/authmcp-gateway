@@ -96,22 +96,22 @@ def retry_after(
     return seconds
 
 
-def record_sign_in(
+def record_auth_event(
     db_path: str,
     request: Request,
     event_type: str,
-    username: str,
+    username: Optional[str],
     details: str,
     user: Optional[Dict[str, Any]] = None,
     success: bool = False,
 ) -> None:
-    """Write a sign-in attempt to the audit log.
+    """Write what a request did to the audit log, with the caller's address and browser.
 
     Args:
         db_path: Path to SQLite database file
-        request: The attempt
-        event_type: Which sign-in it was
-        username: Name as typed
+        request: The request
+        event_type: What kind of event
+        username: Name as typed, if any
         details: What happened
         user: The account, when known
         success: Whether the caller was let in

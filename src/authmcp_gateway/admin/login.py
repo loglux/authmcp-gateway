@@ -9,7 +9,7 @@ from authmcp_gateway.auth.signin import (
     DISABLED,
     INVALID,
     check_password,
-    record_sign_in,
+    record_auth_event,
     retry_after,
 )
 from authmcp_gateway.auth.user_store import update_last_login
@@ -180,7 +180,9 @@ async def admin_login_api(request: Request) -> Response:
 
         def refuse(details: str, answer: str, status: int) -> JSONResponse:
             logger.warning(f"Admin login failed: {details.lower()} - {username}")
-            record_sign_in(config.auth.sqlite_path, request, "admin_login", username, details, user)
+            record_auth_event(
+                config.auth.sqlite_path, request, "admin_login", username, details, user
+            )
             return JSONResponse({"detail": answer}, status_code=status)
 
         if check.problem == INVALID:
@@ -211,7 +213,7 @@ async def admin_login_api(request: Request) -> Response:
         # Update last login
         update_last_login(config.auth.sqlite_path, user["id"])
 
-        record_sign_in(
+        record_auth_event(
             config.auth.sqlite_path,
             request,
             "admin_login",

@@ -10,7 +10,7 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 
 from authmcp_gateway.admin.routes import get_config, render_template
 from authmcp_gateway.auth.jwt_handler import decode_token_unsafe, verify_token
-from authmcp_gateway.auth.signin import check_password, record_sign_in, retry_after
+from authmcp_gateway.auth.signin import check_password, record_auth_event, retry_after
 from authmcp_gateway.auth.user_store import get_active_user, is_token_blacklisted
 
 logger = logging.getLogger(__name__)
@@ -191,7 +191,7 @@ async def user_login_api(request: Request) -> JSONResponse:
     check = check_password(_config.auth.sqlite_path, username, password)
     user = check.user
     if check.problem:
-        record_sign_in(
+        record_auth_event(
             _config.auth.sqlite_path, request, "login", username, "Invalid credentials", user
         )
         return JSONResponse({"detail": "Invalid username or password"}, status_code=401)

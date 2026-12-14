@@ -19,7 +19,7 @@ from .client_store import (
 from .oauth_code_flow import generate_authorization_code
 from .redirect_uri import is_loopback_http, redirect_uri_problem
 from .resource_indicator import resolve_resource_audience
-from .signin import INVALID, check_password, record_sign_in, retry_after
+from .signin import INVALID, check_password, record_auth_event, retry_after
 
 logger = logging.getLogger(__name__)
 
@@ -420,7 +420,7 @@ async def _process_login(
     if check.problem:
         reason = "invalid credentials" if check.problem == INVALID else "inactive user"
         logger.warning(f"Failed login attempt for user: {username} ({reason})")
-        record_sign_in(
+        record_auth_event(
             db_path,
             request,
             "mcp_oauth_error",
@@ -460,17 +460,15 @@ async def _process_login(
         )
 
         logger.info(f"Authorization successful for user {username} (id={user['id']})")
-        from .user_store import log_auth_event
 
-        log_auth_event(
-            db_path=db_path,
-            event_type="mcp_oauth_authorize",
-            user_id=user["id"],
-            username=user["username"],
-            ip_address=get_request_ip(request),
-            user_agent=request.headers.get("user-agent"),
+        record_auth_event(
+            db_path,
+            request,
+            "mcp_oauth_authorize",
+            user["username"],
+            f"Authorization code issued. client_id={client_id} redirect_uri={redirect_uri} scope={scope}",
+            user=user,
             success=True,
-            details=f"Authorization code issued. client_id={client_id} redirect_uri={redirect_uri} scope={scope}",
         )
 
         # Redirect back to client with code and state
@@ -486,16 +484,13 @@ async def _process_login(
         # generate_authorization_code writes to SQLite; log_auth_event also
         # touches the rotating file logger (OSError on disk full / readonly).
         logger.exception(f"Error generating authorization code: {e}")
-        from .user_store import log_auth_event
 
-        log_auth_event(
-            db_path=db_path,
-            event_type="mcp_oauth_error",
-            username=username,
-            ip_address=get_request_ip(request),
-            user_agent=request.headers.get("user-agent"),
-            success=False,
-            details=f"Authorization error. client_id={client_id} redirect_uri={redirect_uri}",
+        record_auth_event(
+            db_path,
+            request,
+            "mcp_oauth_error",
+            username,
+            f"Authorization error. client_id={client_id} redirect_uri={redirect_uri}",
         )
         return _show_login_form_with_error(
             "Internal server error. Please try again.",
