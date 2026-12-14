@@ -8,9 +8,10 @@ two parties hold it, and there is no telling which one is the owner.
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from ..db import get_db
+from .jwt_handler import decode_token_unsafe
 
 #: How long a just-exchanged token is still taken. A client that sends two
 #: refreshes at once must not lose its sign-in for it.
@@ -25,6 +26,14 @@ class TokenReused(Exception):
 
 def add_columns(cursor: Any) -> None:
     """Migration for databases created before rotation."""
+    # The access tokens of each family, so that ending a sign-in cuts them too
+    cursor.execute(
+        "CREATE TABLE IF NOT EXISTS session_tokens ("
+        "family_id TEXT NOT NULL, jti TEXT NOT NULL, expires_at TIMESTAMP NOT NULL)"
+    )
+    cursor.execute(
+        "CREATE INDEX IF NOT EXISTS idx_session_tokens_family ON session_tokens(family_id)"
+    )
     cursor.execute("PRAGMA table_info(refresh_tokens)")
     present = {row[1] for row in cursor.fetchall()}
     for column in _COLUMNS:
@@ -40,8 +49,12 @@ def save(
     client_id: Optional[str] = None,
     audience: Optional[str] = None,
     family_id: Optional[str] = None,
+    access_token: Optional[str] = None,
 ) -> None:
-    """Store a new refresh token; without ``family_id`` it starts a family."""
+    """Store a new refresh token; without ``family_id`` it starts a family.
+
+    ``access_token`` is the one issued with it.
+    """
     with get_db(db_path) as conn:
         conn.execute(
             "INSERT INTO refresh_tokens "
@@ -55,6 +68,28 @@ def save(
                 audience,
                 family_id or str(uuid.uuid4()),
             ),
+        )
+    if access_token:
+        link_access(db_path, token_hash, access_token)
+
+
+def link_access(db_path: str, token_hash: str, access_token: str) -> None:
+    """Note that ``access_token`` belongs to the sign-in of this refresh token."""
+    claims = decode_token_unsafe(access_token)
+    expires_at = datetime.fromtimestamp(claims["exp"], tz=timezone.utc)
+    with get_db(db_path) as conn:
+        conn.execute(
+            "UPDATE refresh_tokens SET family_id = ? WHERE token_hash = ? AND family_id IS NULL",
+            (str(uuid.uuid4()), token_hash),
+        )
+        conn.execute(
+            "INSERT INTO session_tokens (family_id, jti, expires_at) "
+            "SELECT family_id, ?, ? FROM refresh_tokens WHERE token_hash = ?",
+            (claims["jti"], expires_at.isoformat(), token_hash),
+        )
+        conn.execute(
+            "DELETE FROM session_tokens WHERE expires_at <= ?",
+            (datetime.now(timezone.utc).isoformat(),),
         )
 
 
@@ -111,3 +146,69 @@ def revoke_family(db_path: str, token_hash: str) -> None:
             "(SELECT family_id FROM refresh_tokens WHERE token_hash = ?)",
             (token_hash, token_hash),
         )
+
+
+#: A sign-in's identifier; rows from before families stand for themselves.
+_SESSION = "COALESCE(family_id, 'token-' || id)"
+
+
+def list_sessions(db_path: str) -> List[Dict[str, Any]]:
+    """Sign-ins that can still be renewed, the most recently used first."""
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db(db_path) as conn:
+        rows = conn.execute(
+            f"""
+            SELECT {_SESSION} AS id, user_id, client_id, audience,
+                   MAX(created_at) AS renewed_at, MAX(expires_at) AS expires_at
+            FROM refresh_tokens
+            WHERE revoked = 0 AND expires_at > ?
+            GROUP BY 1
+            ORDER BY renewed_at DESC
+            """,
+            (now,),
+        ).fetchall()
+        sessions = [dict(row) for row in rows]
+        for session in sessions:
+            first = conn.execute(
+                f"SELECT MIN(created_at) FROM refresh_tokens WHERE {_SESSION} = ?",
+                (session["id"],),
+            ).fetchone()[0]
+            user = conn.execute(
+                "SELECT username FROM users WHERE id = ?", (session["user_id"],)
+            ).fetchone()
+            tracked = conn.execute(
+                "SELECT COUNT(*) FROM session_tokens WHERE family_id = ?", (session["id"],)
+            ).fetchone()[0]
+            session["signed_in_at"] = first
+            session["username"] = user[0] if user else None
+            # False: an access token issued earlier lives on until it expires
+            session["cuts_access"] = tracked > 0
+    return sessions
+
+
+def end_session(db_path: str, session_id: str) -> bool:
+    """Revoke a sign-in: no renewal, and its access tokens stop working now.
+
+    Returns:
+        False if there is no such live sign-in.
+    """
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db(db_path) as conn:
+        live = conn.execute(
+            f"SELECT COUNT(*) FROM refresh_tokens "
+            f"WHERE {_SESSION} = ? AND revoked = 0 AND expires_at > ?",
+            (session_id, now),
+        ).fetchone()[0]
+        if not live:
+            return False
+        conn.execute(
+            f"UPDATE refresh_tokens SET revoked = 1, rotated_at = NULL WHERE {_SESSION} = ?",
+            (session_id,),
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO token_blacklist (token_jti, expires_at) "
+            "SELECT jti, expires_at FROM session_tokens WHERE family_id = ? AND expires_at > ?",
+            (session_id, now),
+        )
+        conn.execute("DELETE FROM session_tokens WHERE family_id = ?", (session_id,))
+    return True

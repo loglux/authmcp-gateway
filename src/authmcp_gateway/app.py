@@ -16,6 +16,7 @@ from starlette.staticfiles import StaticFiles
 from . import setup_wizard
 from .admin import login as admin_login
 from .admin import routes as admin_routes
+from .admin import sessions_api as admin_sessions
 from .admin_auth import AdminAuthMiddleware
 from .auth import dcr_endpoints
 from .auth import endpoints as auth_endpoints
@@ -546,6 +547,12 @@ def create_app(config=None):
             Route("/admin/api/mcp-stats", admin_routes.api_mcp_stats, methods=["GET"]),
             Route("/admin/api/mcp-requests", admin_routes.admin_mcp_requests_api, methods=["GET"]),
             Route("/admin/api/cleanup-logs", admin_routes.api_cleanup_db_logs, methods=["POST"]),
+            Route("/admin/api/sessions", admin_sessions.api_list_sessions, methods=["GET"]),
+            Route(
+                "/admin/api/sessions/{session_id}/revoke",
+                admin_sessions.api_end_session,
+                methods=["POST"],
+            ),
             Route("/admin/api/oauth-clients", admin_routes.api_list_oauth_clients, methods=["GET"]),
             Route(
                 "/admin/api/oauth-clients/{client_id}",

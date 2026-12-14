@@ -467,6 +467,7 @@ async def login(request: Request) -> JSONResponse:
             user_id=user["id"],
             token_hash=refresh_token_hash,
             expires_at=expires_at,
+            access_token=access_token,
         )
     except (jwt.PyJWTError, sqlite3.Error, ValueError):
         # ValueError covers the explicit raise on missing 'exp' in payload above.
@@ -583,6 +584,7 @@ async def refresh(request: Request) -> JSONResponse:
             config=config.jwt,
             expire_minutes=access_ttl,
         )
+        refresh_tokens.link_access(db_path, refresh_token_hash, access_token)
     except jwt.PyJWTError:
         logger.exception("Failed to create access token for user %d", user_id)
         return _error_response(500, "Failed to create token", "TOKEN_CREATION_ERROR")
@@ -982,7 +984,12 @@ async def oauth_token(request: Request) -> JSONResponse:
             expires_at = datetime.fromtimestamp(refresh_payload["exp"], tz=timezone.utc)
 
             refresh_tokens.save(
-                config.auth.sqlite_path, user["id"], refresh_hash, expires_at, client_id=client_id
+                config.auth.sqlite_path,
+                user["id"],
+                refresh_hash,
+                expires_at,
+                client_id=client_id,
+                access_token=access_token,
             )
 
             # Update current access token JTI in database
@@ -1145,6 +1152,7 @@ async def oauth_token(request: Request) -> JSONResponse:
                 client_id=bound_to or refresh_client_id,
                 audience=record.get("audience"),
                 family_id=family_id,
+                access_token=new_access_token,
             )
 
             # Update current access token JTI in database
@@ -1353,6 +1361,7 @@ async def oauth_token(request: Request) -> JSONResponse:
                 expires_at,
                 client_id=client_id,
                 audience=code_info.get("resource"),
+                access_token=access_token,
             )
 
             # Update current access token JTI in database

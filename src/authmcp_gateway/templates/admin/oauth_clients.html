@@ -11,15 +11,44 @@
                 <i data-lucide="shield-check" class="w-8 h-8 text-blue-600"></i>
                 OAuth Clients
             </h1>
-            <p class="text-gray-600 mt-1">Manage dynamic client registrations</p>
+            <p class="text-gray-600 mt-1">Active sign-ins and dynamic client registrations</p>
         </div>
         <button
-            @click="loadClients()"
+            @click="loadSessions(); loadClients()"
             class="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors flex items-center gap-2"
         >
             <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
             Refresh
         </button>
+    </div>
+
+    <!-- Active Sign-ins -->
+    <div class="bg-white rounded-xl shadow-sm overflow-hidden mb-8">
+        <div class="px-6 py-4 border-b border-gray-200">
+            <h2 class="text-lg font-bold text-gray-900 flex items-center gap-2">
+                <i data-lucide="log-in" class="w-5 h-5 text-blue-600"></i>
+                Active Sign-ins
+            </h2>
+            <p class="text-sm text-gray-600 mt-1">Who can renew access right now. Times are UTC.</p>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200">
+                <thead class="bg-gradient-to-r from-blue-50 to-cyan-50">
+                    <tr>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">User</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Client</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Address</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Signed In</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Last Renewed</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Expires</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="bg-white divide-y divide-gray-200" id="sessionsTableBody">
+                    <tr><td colspan="7" class="px-6 py-8 text-center text-gray-500">Loading sign-ins...</td></tr>
+                </tbody>
+            </table>
+        </div>
     </div>
 
     <!-- Clients Table -->
@@ -94,8 +123,64 @@
             showTokenModal: false,
             tokenValue: '',
 
+            sessions: [],
+
             init() {
+                this.loadSessions();
                 this.loadClients();
+            },
+
+            async loadSessions() {
+                const tbody = document.getElementById('sessionsTableBody');
+                const row = (text, color) =>
+                    `<tr><td colspan="7" class="px-6 py-8 text-center ${color}">${esc(text)}</td></tr>`;
+                try {
+                    const resp = await fetch('/admin/api/sessions');
+                    const data = await resp.json();
+                    if (!resp.ok) throw new Error(data.error || data.detail || 'Failed to load sign-ins');
+                    this.sessions = data.sessions;
+                    if (!this.sessions.length) {
+                        tbody.innerHTML = row('Nobody is signed in.', 'text-gray-500');
+                        return;
+                    }
+                    const fmt = (value) => value ? value.slice(0, 16).replace('T', ' ') : '-';
+                    tbody.innerHTML = this.sessions.map(item => `
+                        <tr>
+                            <td class="px-6 py-4 text-sm text-gray-900">${esc(item.username || '-')}</td>
+                            <td class="px-6 py-4 text-sm text-gray-900" title="${esc(item.client_id || '')}">${esc(item.client_name)}</td>
+                            <td class="px-6 py-4 text-xs font-mono text-gray-700">${esc(item.address || 'All addresses')}</td>
+                            <td class="px-6 py-4 text-xs text-gray-600">${fmt(item.signed_in_at)}</td>
+                            <td class="px-6 py-4 text-xs text-gray-600">${fmt(item.renewed_at)}</td>
+                            <td class="px-6 py-4 text-xs text-gray-600">${fmt(item.expires_at)}</td>
+                            <td class="px-6 py-4 text-sm">
+                                <button class="px-3 py-1 text-xs bg-red-600 text-white rounded hover:bg-red-700"
+                                        data-action="end-session"
+                                        data-session-id="${esc(item.id)}">
+                                    Revoke
+                                </button>
+                            </td>
+                        </tr>
+                    `).join('');
+                } catch (e) {
+                    tbody.innerHTML = row(`Error: ${e.message}`, 'text-red-600');
+                }
+            },
+
+            async endSession(sessionId) {
+                const session = this.sessions.find(item => item.id === sessionId);
+                if (!session) return;
+                const effect = session.cuts_access
+                    ? 'Access stops at once.'
+                    : 'It can no longer be renewed. An access token already issued works until it expires.';
+                if (!confirm(`Revoke the sign-in of ${session.username} (${session.client_name})? ${effect}`)) return;
+                const resp = await fetch(`/admin/api/sessions/${encodeURIComponent(sessionId)}/revoke`, { method: 'POST' });
+                const data = await resp.json();
+                if (!resp.ok) {
+                    showToast(data.error || data.detail || 'Failed to revoke', 'error');
+                } else {
+                    showToast('Sign-in revoked', 'success');
+                }
+                this.loadSessions();
             },
 
             handleAction(event) {
@@ -106,6 +191,7 @@
 
                 if (action === 'rotate') this.rotateToken(clientId);
                 else if (action === 'delete') this.deleteClient(clientId);
+                else if (action === 'end-session') this.endSession(btn.dataset.sessionId);
             },
 
             async loadClients() {
