@@ -31,9 +31,7 @@
 
     <!-- Active Sign-ins -->
     <div class="card" x-show="tab === 'sessions'" role="tabpanel">
-        <div class="px-6 py-4 border-b border-gray-200">
-            <p class="text-sm text-gray-600">Who can renew access right now. Times are UTC.</p>
-        </div>
+        <p class="card-note">Who can renew access right now. Times are UTC.</p>
         <div class="overflow-x-auto">
             <table class="data-table">
                 <thead>
@@ -57,9 +55,7 @@
 
     <!-- Clients Table -->
     <div class="card" x-show="tab === 'clients'" x-cloak role="tabpanel">
-        <div class="px-6 py-4 border-b border-gray-200">
-            <p class="text-sm text-gray-600">Applications that registered themselves. Times are UTC.</p>
-        </div>
+        <p class="card-note">Applications that registered themselves. Times are UTC.</p>
         <div class="overflow-x-auto">
             <table class="data-table">
                 <thead>
