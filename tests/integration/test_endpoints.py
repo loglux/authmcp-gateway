@@ -484,14 +484,16 @@ async def test_oauth_token_password_grant_form_data(reset_settings, config):
 
 
 @pytest.mark.asyncio
-async def test_oauth_token_password_grant_invalid_creds_returns_401(reset_settings, config):
+async def test_oauth_token_password_grant_invalid_creds_returns_400_invalid_grant(
+    reset_settings, config
+):
     request = _make_request(
         config=config,
         form={"grant_type": "password", "username": "nobody", "password": "wrong-pw-1!"},
         headers={"content-type": "application/x-www-form-urlencoded"},
     )
     response = await ep.oauth_token(request)
-    assert response.status_code == 401
+    assert response.status_code == 400
     assert b"invalid_grant" in response.body
 
 
