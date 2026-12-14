@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Docker](https://img.shields.io/badge/docker-ready-brightgreen.svg)](https://hub.docker.com/)
-[![MCP 2025-11-25](https://img.shields.io/badge/MCP-2025--11--25-purple.svg)](https://modelcontextprotocol.io)
+[![MCP 2025-11-25 and 2026-07-28](https://img.shields.io/badge/MCP-2025--11--25_|_2026--07--28-purple.svg)](https://modelcontextprotocol.io)
 
 AuthMCP Gateway is a **full MCP protocol proxy** with centralized authentication, authorization, and monitoring. It transparently proxies all MCP capabilities — tools, resources, prompts, and completions — from multiple backend servers through a single authenticated endpoint.
 
@@ -37,7 +37,7 @@ AuthMCP Gateway is a **full MCP protocol proxy** with centralized authentication
 - **Completions** - `completion/complete` with ref-based routing
 - **Dynamic Capabilities** - queries backends on `initialize` and advertises only what they support
 - **Multi-server aggregation** - list methods merge results from all backends; read/get/call routes to the correct one
-- **Protocol version** - MCP 2025-11-25 and earlier handshake revisions
+- **Protocol version** - MCP 2025-11-25 and earlier; 2026-07-28 with `MCP_2026_07_28=true`
 
 ### 🔐 **Authentication & Authorization**
 - **OAuth 2.0 + JWT** - Industry-standard authentication flow

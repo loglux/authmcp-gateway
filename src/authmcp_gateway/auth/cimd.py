@@ -29,6 +29,8 @@ from urllib.parse import urlparse
 
 import httpx
 
+from .redirect_uri import redirect_uri_matches
+
 logger = logging.getLogger(__name__)
 
 
@@ -201,8 +203,8 @@ def fetch_client_metadata(
 
 
 def is_redirect_uri_in_metadata(metadata: Dict[str, Any], redirect_uri: str) -> bool:
-    """Exact-match check of *redirect_uri* against ``metadata.redirect_uris``."""
-    return redirect_uri in (metadata.get("redirect_uris") or [])
+    """Check *redirect_uri* against ``metadata.redirect_uris``."""
+    return redirect_uri_matches(redirect_uri, metadata.get("redirect_uris") or [])
 
 
 def clear_cache() -> None:

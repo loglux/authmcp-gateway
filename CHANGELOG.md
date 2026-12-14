@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.3] - 2026-12-13
+
+### Security
+- The consent page shows the address the user will be sent to after signing
+  in, and warns when it is on their own computer.
+- HTML pages can no longer be framed (`X-Frame-Options`, `frame-ancestors`).
+  A panel that shows the gateway's pages inside its own stops working.
+- Responses that carry tokens, codes or client secrets are sent with
+  `Cache-Control: no-store`.
+
+### Fixed
+- A loopback redirect URI is accepted with any port, as OAuth 2.1 requires for
+  native apps.
+- A query already in the redirect URI is kept when the code is appended.
+
 ## [1.3.2] - 2026-12-13
 
 ### Security

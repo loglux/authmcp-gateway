@@ -38,6 +38,7 @@ from .middleware import (
     set_middleware_config,
 )
 from .rate_limiter import get_rate_limiter
+from .security.response_headers import SecurityHeadersMiddleware
 from .settings_manager import initialize_settings
 from .utils import get_request_ip
 
@@ -744,6 +745,9 @@ def create_app(config=None):
 
     # CSRF protection — last added = first executed
     app.add_middleware(CSRFMiddleware, secret_key=config.jwt.secret_key)
+
+    # Outermost, so that refusals from the layers above carry the headers too
+    app.add_middleware(SecurityHeadersMiddleware)
 
     logger.info("✓ Application configured")
     logger.info(

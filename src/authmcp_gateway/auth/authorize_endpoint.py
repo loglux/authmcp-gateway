@@ -19,7 +19,7 @@ from .client_store import (
 )
 from .oauth_code_flow import generate_authorization_code
 from .password import verify_password_with_rehash
-from .redirect_uri import redirect_uri_problem
+from .redirect_uri import is_loopback_http, redirect_uri_problem
 from .resource_indicator import resolve_resource_audience
 from .user_store import get_user_by_username, try_upgrade_password_hash
 
@@ -206,6 +206,15 @@ def _show_login_form(
     # Parse client_id to show friendly name (escaped to prevent XSS)
     client_name = html.escape(urlparse(client_id).netloc or client_id)
     scope = html.escape(scope)
+    # The user must see where the sign-in leads: the client names itself.
+    target = urlparse(redirect_uri)
+    destination = html.escape(f"{target.scheme}://{target.netloc.rpartition('@')[2]}")
+    local_note = (
+        "<br><span>This address is on your own computer: continue only if "
+        "you started this sign-in yourself.</span>"
+        if is_loopback_http(redirect_uri)
+        else ""
+    )
 
     page_html = f"""
     <!DOCTYPE html>
@@ -328,6 +337,7 @@ def _show_login_form(
             <div class="app-info">
                 <strong>{client_name}</strong>
                 <span>is requesting access to your account</span>
+                <br><span>After signing in you will be sent to <b>{destination}</b></span>{local_note}
             </div>
 
             <form method="POST" action="/authorize?{urlencode({
@@ -524,7 +534,9 @@ async def _process_login(
         # RFC 9207: name the issuer so clients can detect authorization-server mix-up.
         params["iss"] = config.mcp_public_url
 
-        redirect_url = f"{redirect_uri}?{urlencode(params)}"
+        # OAuth 2.1: a query already in the redirect URI is retained.
+        separator = "&" if urlparse(redirect_uri).query else "?"
+        redirect_url = f"{redirect_uri}{separator}{urlencode(params)}"
         return RedirectResponse(url=redirect_url, status_code=302)
 
     except (sqlite3.Error, OSError) as e:

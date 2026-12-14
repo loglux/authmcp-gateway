@@ -7,6 +7,7 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
+from .redirect_uri import redirect_uri_matches
 from .user_store import get_db_connection, hash_token
 
 
@@ -275,7 +276,7 @@ def verify_client_secret(client: Dict[str, Any], client_secret: Optional[str]) -
 def is_redirect_uri_allowed(client: Dict[str, Any], redirect_uri: str) -> bool:
     """Check if redirect_uri is registered for the client."""
     redirect_uris = client.get("redirect_uris") or []
-    return redirect_uri in redirect_uris
+    return redirect_uri_matches(redirect_uri, redirect_uris)
 
 
 def list_oauth_clients(db_path: str) -> list[Dict[str, Any]]:
