@@ -8,8 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.6.0] - 2026-12-14
 
 ### Added
-- The OAuth Clients page lists active sign-ins (user, client, address, when) and
-  can revoke one. Revoking stops renewal and blocks the access tokens issued in
+- The OAuth Clients page has a tab of active sign-ins (user, client, address, when)
+  and
+  can revoke one; both tabs are paged. Revoking stops renewal and blocks the access tokens issued in
   that sign-in at once. Sign-ins made before this release can be revoked too,
   but their current access token works until it expires.
 

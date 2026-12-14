@@ -11,7 +11,7 @@
                 <i data-lucide="shield-check" class="w-8 h-8 text-blue-600"></i>
                 OAuth Clients
             </h1>
-            <p class="text-gray-600 mt-1">Active sign-ins and dynamic client registrations</p>
+            <p class="text-gray-600 mt-1">Who is signed in, and dynamic client registrations</p>
         </div>
         <button
             @click="loadSessions(); loadClients()"
@@ -22,14 +22,28 @@
         </button>
     </div>
 
+    <!-- Tabs -->
+    <div class="flex gap-2 border-b border-gray-200 mb-6" role="tablist">
+        <button type="button" role="tab" @click="tab = 'sessions'" :aria-selected="tab === 'sessions'"
+                :class="tab === 'sessions' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'"
+                class="px-4 py-3 -mb-px border-b-2 text-sm font-bold transition-colors flex items-center gap-2">
+            <i data-lucide="log-in" class="w-4 h-4"></i>
+            Active Sign-ins
+            <span class="px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 text-xs" x-text="sessions.length"></span>
+        </button>
+        <button type="button" role="tab" @click="tab = 'clients'" :aria-selected="tab === 'clients'"
+                :class="tab === 'clients' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'"
+                class="px-4 py-3 -mb-px border-b-2 text-sm font-bold transition-colors flex items-center gap-2">
+            <i data-lucide="shield-check" class="w-4 h-4"></i>
+            Registered Clients
+            <span class="px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 text-xs" x-text="clients.length"></span>
+        </button>
+    </div>
+
     <!-- Active Sign-ins -->
-    <div class="bg-white rounded-xl shadow-sm overflow-hidden mb-8">
+    <div class="bg-white rounded-xl shadow-sm overflow-hidden" x-show="tab === 'sessions'" role="tabpanel">
         <div class="px-6 py-4 border-b border-gray-200">
-            <h2 class="text-lg font-bold text-gray-900 flex items-center gap-2">
-                <i data-lucide="log-in" class="w-5 h-5 text-blue-600"></i>
-                Active Sign-ins
-            </h2>
-            <p class="text-sm text-gray-600 mt-1">Who can renew access right now. Times are UTC.</p>
+            <p class="text-sm text-gray-600">Who can renew access right now. Times are UTC.</p>
         </div>
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200">
@@ -49,10 +63,29 @@
                 </tbody>
             </table>
         </div>
+        <div class="flex items-center justify-between px-6 py-4 border-t border-gray-200"
+             x-show="pageCount('sessions') > 1" x-cloak>
+            <button type="button" @click="turnPage('sessions', -1)" :disabled="pages.sessions <= 1"
+                    :class="pages.sessions <= 1 ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-100'"
+                    class="px-4 py-2 border border-gray-300 rounded-lg transition-colors flex items-center gap-2">
+                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                Previous
+            </button>
+            <span class="text-sm text-gray-600">
+                Page <span class="font-semibold" x-text="pages.sessions"></span> of
+                <span class="font-semibold" x-text="pageCount('sessions')"></span>
+            </span>
+            <button type="button" @click="turnPage('sessions', 1)" :disabled="pages.sessions >= pageCount('sessions')"
+                    :class="pages.sessions >= pageCount('sessions') ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-100'"
+                    class="px-4 py-2 border border-gray-300 rounded-lg transition-colors flex items-center gap-2">
+                Next
+                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+            </button>
+        </div>
     </div>
 
     <!-- Clients Table -->
-    <div class="bg-white rounded-xl shadow-sm overflow-hidden">
+    <div class="bg-white rounded-xl shadow-sm overflow-hidden" x-show="tab === 'clients'" x-cloak role="tabpanel">
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200">
                 <thead class="bg-gradient-to-r from-blue-50 to-cyan-50">
@@ -79,6 +112,25 @@
                     </tr>
                 </tbody>
             </table>
+        </div>
+        <div class="flex items-center justify-between px-6 py-4 border-t border-gray-200"
+             x-show="pageCount('clients') > 1" x-cloak>
+            <button type="button" @click="turnPage('clients', -1)" :disabled="pages.clients <= 1"
+                    :class="pages.clients <= 1 ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-100'"
+                    class="px-4 py-2 border border-gray-300 rounded-lg transition-colors flex items-center gap-2">
+                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                Previous
+            </button>
+            <span class="text-sm text-gray-600">
+                Page <span class="font-semibold" x-text="pages.clients"></span> of
+                <span class="font-semibold" x-text="pageCount('clients')"></span>
+            </span>
+            <button type="button" @click="turnPage('clients', 1)" :disabled="pages.clients >= pageCount('clients')"
+                    :class="pages.clients >= pageCount('clients') ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-100'"
+                    class="px-4 py-2 border border-gray-300 rounded-lg transition-colors flex items-center gap-2">
+                Next
+                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+            </button>
         </div>
     </div>
 
@@ -123,7 +175,28 @@
             showTokenModal: false,
             tokenValue: '',
 
+            tab: 'sessions',
             sessions: [],
+            clients: [],
+            pages: { sessions: 1, clients: 1 },
+            perPage: 10,
+
+            pageCount(key) {
+                return Math.max(1, Math.ceil(this[key].length / this.perPage));
+            },
+
+            pageOf(key) {
+                // A list that shrank must not leave us past its end
+                this.pages[key] = Math.min(this.pages[key], this.pageCount(key));
+                const from = (this.pages[key] - 1) * this.perPage;
+                return this[key].slice(from, from + this.perPage);
+            },
+
+            turnPage(key, step) {
+                this.pages[key] += step;
+                if (key === 'sessions') this.renderSessions();
+                else this.renderClients();
+            },
 
             init() {
                 this.loadSessions();
@@ -139,12 +212,20 @@
                     const data = await resp.json();
                     if (!resp.ok) throw new Error(data.error || data.detail || 'Failed to load sign-ins');
                     this.sessions = data.sessions;
-                    if (!this.sessions.length) {
-                        tbody.innerHTML = row('Nobody is signed in.', 'text-gray-500');
-                        return;
-                    }
-                    const fmt = (value) => value ? value.slice(0, 16).replace('T', ' ') : '-';
-                    tbody.innerHTML = this.sessions.map(item => `
+                    this.renderSessions();
+                } catch (e) {
+                    tbody.innerHTML = row(`Error: ${e.message}`, 'text-red-600');
+                }
+            },
+
+            renderSessions() {
+                const tbody = document.getElementById('sessionsTableBody');
+                if (!this.sessions.length) {
+                    tbody.innerHTML = `<tr><td colspan="7" class="px-6 py-8 text-center text-gray-500">Nobody is signed in.</td></tr>`;
+                    return;
+                }
+                const fmt = (value) => value ? value.slice(0, 16).replace('T', ' ') : '-';
+                tbody.innerHTML = this.pageOf('sessions').map(item => `
                         <tr>
                             <td class="px-6 py-4 text-sm text-gray-900">${esc(item.username || '-')}</td>
                             <td class="px-6 py-4 text-sm text-gray-900" title="${esc(item.client_id || '')}">${esc(item.client_name)}</td>
@@ -161,9 +242,6 @@
                             </td>
                         </tr>
                     `).join('');
-                } catch (e) {
-                    tbody.innerHTML = row(`Error: ${e.message}`, 'text-red-600');
-                }
             },
 
             async endSession(sessionId) {
@@ -213,7 +291,20 @@
                         throw new Error(clients.error || 'Failed to load clients');
                     }
 
-                    if (!clients.length) {
+                    this.clients = clients;
+                    this.renderClients();
+                } catch (e) {
+                    tbody.innerHTML = `
+                        <tr>
+                        <td colspan="9" class="px-6 py-8 text-center text-red-600">Error: ${esc(e.message)}</td>
+                        </tr>
+                    `;
+                }
+            },
+
+            renderClients() {
+                    const tbody = document.getElementById('oauthClientsTableBody');
+                    if (!this.clients.length) {
                         tbody.innerHTML = `
                             <tr>
                         <td colspan="9" class="px-6 py-8 text-center text-gray-500">No OAuth clients registered.</td>
@@ -237,7 +328,7 @@
                         return `${mins}m ago`;
                     };
 
-                    tbody.innerHTML = clients.map(c => `
+                    tbody.innerHTML = this.pageOf('clients').map(c => `
                         <tr>
                             <td class="px-6 py-4 text-xs font-mono text-gray-700">${esc(c.client_id)}</td>
                             <td class="px-6 py-4 text-sm text-gray-900">${esc(c.client_name || '-')}</td>
@@ -277,13 +368,6 @@
                         </tr>
                     `).join('');
                     setTimeout(() => lucide.createIcons(), 50);
-                } catch (e) {
-                    tbody.innerHTML = `
-                        <tr>
-                        <td colspan="9" class="px-6 py-8 text-center text-red-600">Error: ${esc(e.message)}</td>
-                        </tr>
-                    `;
-                }
             },
 
             async rotateToken(clientId) {
