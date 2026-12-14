@@ -19,7 +19,7 @@ LAYOUT = re.compile(
     r"((sm|md|lg):)?(grid.*|flex.*|col-.*|gap-.*|space-.*|items-.*|justify-.*|-?m[trblxy]?-.*|w-.*|h-.*)"
 )
 COMPONENT = re.compile(
-    r"(auth|form|header|btn|card|stat|field|badge|modal|alert|segment|empty|hero|code|info|data|table|page)-[a-z-]+"
+    r"(auth|icon|form|header|btn|card|stat|field|badge|modal|alert|segment|empty|hero|code|info|data|table|page)-[a-z-]+"
 )
 
 

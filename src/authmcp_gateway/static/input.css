@@ -38,6 +38,9 @@
     /* Cards */
     .card { @apply bg-white rounded-xl shadow-sm overflow-hidden; }
     .card-header { @apply bg-gradient-to-r from-blue-600 to-cyan-600 px-6 py-4 flex items-center gap-2 text-white; }
+    /* A white icon on a coloured square; header-* classes change the colour */
+    .icon-chip { @apply inline-flex p-1.5 rounded-lg text-white bg-gradient-to-br from-blue-600 to-cyan-600; }
+
     /* Section colours of a card or dialog header; the default is blue to cyan */
     .header-emerald { @apply from-emerald-600 to-cyan-600; }
     .header-indigo { @apply from-indigo-600 to-purple-600; }
