@@ -232,6 +232,24 @@ ALLOWED_ORIGINS=https://mcp.example.com,http://192.168.1.10:9105,http://localhos
 With Docker, put it in the `.env` file (or pass `-e ALLOWED_ORIGINS=...`) and
 re-create the container.
 
+### Behind a Reverse Proxy
+
+The gateway takes a client's address (for attempt limits and logs) from
+`X-Forwarded-For` / `X-Real-IP` only when the connection comes from a reverse
+proxy, and uses the entry the proxy added.
+
+- By default any proxy on the same host or the local network is believed.
+- `TRUSTED_PROXIES=192.168.1.1` (addresses or CIDR ranges, comma separated) names
+  them instead. Set it when the proxy has a public address, or to list every hop
+  of a chain.
+- Whoever reaches the gateway port from a believed address can claim any client
+  address, so let only the proxy reach that port where you can.
+
+An nginx `location` block to adapt:
+[`_nginx_example.html`](src/authmcp_gateway/templates/admin/_nginx_example.html).
+**Settings → Reverse Proxy and Client Addresses** in the admin panel shows the
+address the gateway currently sees for you.
+
 ### Adding MCP Servers
 
 Via Admin Panel:

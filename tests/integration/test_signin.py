@@ -100,6 +100,18 @@ async def test_password_guessing_is_stopped(client, path):
     assert int(response.headers["Retry-After"]) > 0
 
 
+async def test_inventing_addresses_does_not_reset_the_limit(client):
+    # through a proxy the attacker controls only what stands before the appended address
+    for number in range(LIMIT + 1):
+        response = await client.post(
+            "/api/login",
+            headers={"X-Forwarded-For": f"10.0.0.{number}, 203.0.113.5"},
+            **_attempt("", "alice", "wrong"),
+        )
+
+    assert response.status_code == 429
+
+
 async def test_admin_sign_in_does_not_tell_which_users_exist(client):
     real = await client.post("/admin/api/login", **_attempt("", "alice", "wrong"))
     invented = await client.post("/admin/api/login", **_attempt("", "nobody", "wrong"))

@@ -7,6 +7,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse
 
 from authmcp_gateway.admin.routes import api_error_handler, get_config, render_template
+from authmcp_gateway.utils import get_request_ip
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,9 @@ async def admin_settings(request: Request) -> HTMLResponse:
         active_page="settings",
         access_token=access_token,
         token_expires_in=token_expires_in,
+        # shown so that an administrator can check the proxy setup
+        peer_address=request.client.host if request.client else "unknown",
+        client_address=get_request_ip(request) or "unknown",
     )
 
 

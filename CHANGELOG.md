@@ -11,8 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The account page sign-in (`/api/login`) now limits attempts like the other
   sign-ins; before, a password could be guessed without any limit.
+- Attempt limits could be walked around by sending an invented address in
+  `X-Forwarded-For`: the gateway believed the first entry. Forwarding headers now
+  count only from a reverse proxy, and the entry the proxy added is used.
+  `TRUSTED_PROXIES` names the proxies; by default any on the local network.
 - The admin sign-in checks the password before saying that an account is not a
   superuser, so it no longer reveals which user names exist.
+
+### Added
+
+- Settings show which address the gateway sees for you, how to set up a reverse
+  proxy, and an nginx example (also in the README).
 
 ### Changed
 

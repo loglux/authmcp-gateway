@@ -186,6 +186,10 @@ class AppConfig:
     # Trusted IPs (bypass auth for local services)
     trusted_ips: Set[str] = field(default_factory=set)
 
+    # Reverse proxies whose X-Forwarded-For is believed (addresses or CIDR ranges);
+    # empty: any proxy on this host or the local network
+    trusted_proxies: Set[str] = field(default_factory=set)
+
     # RAG backend configuration
     rag_api_base_url: str = "http://localhost:8004/api/v1"
     rag_api_bearer: Optional[str] = None
@@ -345,6 +349,7 @@ def load_config() -> AppConfig:
         auth_required=_env_bool("AUTH_REQUIRED", True),
         static_bearer_tokens=_env_list("STATIC_BEARER_TOKENS"),
         trusted_ips=_env_set("MCP_TRUSTED_IPS"),
+        trusted_proxies=_env_set("TRUSTED_PROXIES"),
         rag_api_base_url=os.getenv("RAG_API_BASE_URL", "http://localhost:8004/api/v1").rstrip("/"),
         rag_api_bearer=os.getenv("RAG_API_BEARER", "").strip() or None,
         rag_api_key=os.getenv("RAG_API_KEY", "").strip() or None,

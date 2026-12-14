@@ -41,7 +41,7 @@ from .middleware import (
 from .rate_limiter import get_rate_limiter
 from .security.response_headers import SecurityHeadersMiddleware
 from .settings_manager import initialize_settings
-from .utils import get_request_ip
+from .utils import configure_trusted_proxies, get_request_ip
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper())
 logger = logging.getLogger("authmcp-gateway")
@@ -197,6 +197,8 @@ def create_app(config=None):
         interval=int(os.getenv("MCP_TOKEN_REFRESH_INTERVAL", "300")),
         threshold_minutes=int(os.getenv("MCP_TOKEN_REFRESH_THRESHOLD", "5")),
     )
+
+    configure_trusted_proxies(config.trusted_proxies)
 
     # Configure middleware globals
     set_middleware_config(

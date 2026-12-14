@@ -1,5 +1,13 @@
 """Utility functions for AuthMCP Gateway."""
 
+from ipaddress import (
+    IPv4Address,
+    IPv4Network,
+    IPv6Address,
+    IPv6Network,
+    ip_address,
+    ip_network,
+)
 from typing import Iterable, List, Optional, Set, Tuple
 
 from starlette.requests import Request
@@ -50,30 +58,70 @@ def validate_scopes(
     return True, set()
 
 
-def get_request_ip(request: Optional[Request]) -> Optional[str]:
-    """Extract client IP from request headers or socket info.
+# Reverse proxies named by the operator (TRUSTED_PROXIES); empty means "any
+# proxy on this host or the local network".
+_trusted_proxies: Tuple[IPv4Network | IPv6Network, ...] = ()
 
-    Priority:
-    1) X-Forwarded-For (first non-empty IP)
-    2) X-Real-IP
-    3) request.client.host
+
+def configure_trusted_proxies(addresses: Iterable[str]) -> None:
+    """Set the reverse proxies whose forwarding headers are believed.
+
+    Args:
+        addresses: IP addresses or CIDR ranges; empty restores the default
+
+    Raises:
+        ValueError: If an entry is neither, so that a typo does not pass silently
     """
-    if request is None:
+    global _trusted_proxies
+    _trusted_proxies = tuple(ip_network(item.strip(), strict=False) for item in addresses)
+
+
+def _address(value: str) -> Optional[IPv4Address | IPv6Address]:
+    try:
+        return ip_address(value.strip())
+    except ValueError:
         return None
 
-    xff = request.headers.get("x-forwarded-for")
-    if xff:
-        for part in xff.split(","):
-            ip = part.strip()
-            if ip and ip.lower() != "unknown":
-                return ip
 
-    xri = request.headers.get("x-real-ip")
-    if xri:
-        ip = xri.strip()
-        if ip:
-            return ip
+def _is_named_proxy(value: str) -> bool:
+    address = _address(value)
+    return address is not None and any(address in network for network in _trusted_proxies)
 
-    if request.client:
-        return request.client.host
-    return None
+
+def _is_proxy(peer: str) -> bool:
+    """Whether the other end of the connection may say who the client is."""
+    if _trusted_proxies:
+        return _is_named_proxy(peer)
+    address = _address(peer)
+    return address is not None and (address.is_loopback or address.is_private)
+
+
+def get_request_ip(request: Optional[Request]) -> Optional[str]:
+    """The address of the client that sent a request.
+
+    Forwarding headers are written by whoever sends the request, so they count
+    only when the connection comes from a reverse proxy. A proxy appends the
+    address it saw to X-Forwarded-For: the last entry that is not one of the named
+    proxies is the client, and everything before it is the client's own claim.
+
+    Args:
+        request: The request, if there is one
+
+    Returns:
+        The client address, or None when it is unknown
+    """
+    if request is None or not request.client:
+        return None
+    peer = request.client.host
+    if not _is_proxy(peer):
+        return peer
+
+    forwarded = request.headers.get("x-forwarded-for")
+    if not forwarded:
+        forwarded = request.headers.get("x-real-ip") or ""
+    for entry in reversed(forwarded.split(",")):
+        if _address(entry) is None:
+            break
+        if not _is_named_proxy(entry):
+            return entry.strip()
+    return peer

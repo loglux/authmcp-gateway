@@ -262,6 +262,35 @@
         </div>
     </div>
 
+    <!-- Reverse proxy help -->
+    <div class="card mb-6">
+        <div class="card-header header-cyan">
+            <i data-lucide="network" class="w-5 h-5"></i>
+            <h2 class="text-lg font-semibold">Reverse Proxy and Client Addresses</h2>
+        </div>
+        <div class="p-6 space-y-4 text-sm text-gray-700">
+            <p class="info-box">
+                This request came from <strong class="font-mono">{{ peer_address }}</strong>;
+                the gateway takes your address to be <strong class="font-mono">{{ client_address }}</strong>.
+                Attempt limits and logs use the second one.
+            </p>
+            <p>
+                Behind a reverse proxy the gateway reads the client's address from the headers
+                the proxy sets. It believes them only when the connection comes from the proxy:
+                by default any address on this host or the local network, or exactly those listed
+                in <code class="code-chip">TRUSTED_PROXIES</code> in <code class="code-chip">.env</code>
+                (restart after changing it). Set it if your proxy has a public address or there
+                are several in a row.
+            </p>
+            <p>
+                Whoever can reach the gateway port from a believed address can claim any client
+                address, so let only the proxy reach that port where you can.
+            </p>
+            <p class="font-medium text-gray-900">nginx example (adapt the address; TLS and certificates are your own setup)</p>
+            <pre class="code-box whitespace-pre overflow-x-auto break-normal">{% include "admin/_nginx_example.html" %}</pre>
+        </div>
+    </div>
+
     <!-- Save Buttons -->
     <div class="flex justify-end gap-3">
         <button @click="loadSettings()"
