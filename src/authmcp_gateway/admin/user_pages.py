@@ -11,6 +11,7 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 from authmcp_gateway.admin.routes import get_config, render_template
 from authmcp_gateway.auth.jwt_handler import decode_token_unsafe, verify_token
 from authmcp_gateway.auth.user_store import get_active_user, is_token_blacklisted
+from authmcp_gateway.rate_limiter import get_rate_limiter
 from authmcp_gateway.utils import get_request_ip
 
 logger = logging.getLogger(__name__)
@@ -132,6 +133,21 @@ async def user_login_api(request: Request) -> JSONResponse:
 
     if not username or not password:
         return JSONResponse({"detail": "Username and password required"}, status_code=400)
+
+    if _config.rate_limit.enabled:
+        client_ip = get_request_ip(request) or "unknown"
+        allowed, retry_after = get_rate_limiter().check_limit(
+            identifier=f"user_login:{client_ip}",
+            limit=_config.rate_limit.login_limit,
+            window=_config.rate_limit.login_window,
+            ip_address=client_ip,
+        )
+        if not allowed:
+            return JSONResponse(
+                {"detail": "Too many login attempts. Please try again later."},
+                status_code=429,
+                headers={"Retry-After": str(retry_after)},
+            )
 
     user = get_user_by_username(_config.auth.sqlite_path, username)
     password_ok = False

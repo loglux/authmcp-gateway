@@ -207,24 +207,6 @@ async def admin_login_api(request: Request) -> Response:
             )
             return JSONResponse({"detail": "Invalid credentials"}, status_code=401)
 
-        # Check if superuser
-        if not user.get("is_superuser"):
-            logger.warning(f"Admin login failed: not superuser - {username}")
-            log_auth_event(
-                db_path=config.auth.sqlite_path,
-                event_type="admin_login",
-                user_id=user["id"],
-                username=username,
-                ip_address=get_request_ip(request),
-                user_agent=request.headers.get("user-agent"),
-                success=False,
-                details="Not a superuser",
-            )
-            return JSONResponse(
-                {"detail": "Access denied. Admin panel is only available for superuser accounts."},
-                status_code=403,
-            )
-
         # Verify password (and opportunistically migrate hash format/cost)
         password_ok, upgraded_hash = verify_password_with_rehash(password, user["password_hash"])
         if not password_ok:
@@ -241,6 +223,24 @@ async def admin_login_api(request: Request) -> Response:
             )
             return JSONResponse({"detail": "Invalid credentials"}, status_code=401)
         try_upgrade_password_hash(config.auth.sqlite_path, user["id"], upgraded_hash, username)
+
+        # Check if superuser (only for someone who knows the password)
+        if not user.get("is_superuser"):
+            logger.warning(f"Admin login failed: not superuser - {username}")
+            log_auth_event(
+                db_path=config.auth.sqlite_path,
+                event_type="admin_login",
+                user_id=user["id"],
+                username=username,
+                ip_address=get_request_ip(request),
+                user_agent=request.headers.get("user-agent"),
+                success=False,
+                details="Not a superuser",
+            )
+            return JSONResponse(
+                {"detail": "Access denied. Admin panel is only available for superuser accounts."},
+                status_code=403,
+            )
 
         # Check if active
         if not user.get("is_active"):
