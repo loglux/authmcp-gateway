@@ -6,6 +6,7 @@ import json
 import logging
 import sqlite3
 from dataclasses import replace
+from datetime import datetime, timezone
 from typing import Optional, Tuple
 
 import jwt
@@ -16,6 +17,7 @@ from authmcp_gateway.config import AppConfig
 from authmcp_gateway.rate_limiter import get_rate_limiter
 from authmcp_gateway.settings_manager import get_settings_manager
 
+from . import refresh_tokens
 from .client_store import (
     get_oauth_client_by_client_id,
     is_redirect_uri_allowed,
@@ -53,8 +55,6 @@ from .user_store import (
     hash_token,
     is_token_blacklisted,
     log_auth_event,
-    revoke_refresh_token,
-    save_refresh_token,
     try_upgrade_password_hash,
     update_last_login,
     upsert_user_access_token,
@@ -168,7 +168,6 @@ def _extract_token(request: Request) -> Optional[str]:
 
 def _persist_current_access_token(db_path: str, user_id: int, access_token: str) -> None:
     """Store the current access token JTI for single-session enforcement."""
-    from datetime import datetime, timezone
 
     access_jti = get_token_jti(access_token)
     access_payload = decode_token_unsafe(access_token)
@@ -461,11 +460,9 @@ async def login(request: Request) -> JSONResponse:
         if not refresh_payload or "exp" not in refresh_payload:
             raise ValueError("Invalid refresh token payload")
 
-        from datetime import datetime, timezone
-
         expires_at = datetime.fromtimestamp(refresh_payload["exp"], tz=timezone.utc)
 
-        save_refresh_token(
+        refresh_tokens.save(
             db_path=db_path,
             user_id=user["id"],
             token_hash=refresh_token_hash,
@@ -534,7 +531,10 @@ async def refresh(request: Request) -> JSONResponse:
 
     # Verify refresh token exists in DB and not expired/revoked
     user_id = verify_refresh_token(db_path, refresh_token_hash)
-    if not user_id:
+    record = refresh_tokens.find(db_path, refresh_token_hash)
+    # A token issued to an OAuth client is renewed at /oauth/token, which
+    # checks the client and rotates it.
+    if not user_id or (record and record.get("client_id")):
         logger.warning("Refresh failed: invalid or expired token")
         return _error_response(401, "Invalid or expired refresh token", "INVALID_REFRESH_TOKEN")
 
@@ -663,7 +663,6 @@ async def logout(request: Request) -> JSONResponse:
 
     # Add access token JTI to blacklist
     try:
-        from datetime import datetime, timezone
 
         expires_at = datetime.fromtimestamp(access_exp, tz=timezone.utc)
         blacklist_token(db_path, access_jti, expires_at)
@@ -678,7 +677,7 @@ async def logout(request: Request) -> JSONResponse:
     if logout_data.refresh_token:
         refresh_token_hash = hash_token(logout_data.refresh_token)
         try:
-            revoke_refresh_token(db_path, refresh_token_hash)
+            refresh_tokens.revoke_family(db_path, refresh_token_hash)
         except sqlite3.Error as e:
             logger.warning("Failed to revoke refresh token: %s", str(e))
             # Non-critical, continue
@@ -788,6 +787,41 @@ async def me(request: Request) -> JSONResponse:
     )
 
     return JSONResponse(status_code=200, content=content)
+
+
+def _authenticate_client(
+    request: Request, data: dict, registered_client: dict, client_id: str
+) -> Optional[JSONResponse]:
+    """Check a registered client's credentials; the refusal, or None."""
+    method = registered_client.get("token_endpoint_auth_method") or "none"
+    refusal = {"error": "invalid_client", "error_description": "Invalid client authentication"}
+    if method == "client_secret_basic":
+        basic_id, basic_secret = _parse_basic_auth(request)
+        if basic_id != client_id or not verify_client_secret(registered_client, basic_secret):
+            return JSONResponse(
+                status_code=401,
+                headers={"WWW-Authenticate": 'Basic realm="oauth"'},
+                content=refusal,
+            )
+    elif method == "client_secret_post":
+        if not verify_client_secret(registered_client, data.get("client_secret")):
+            return JSONResponse(status_code=401, content=refusal)
+    elif method != "none":
+        return JSONResponse(
+            status_code=400,
+            content={
+                "error": "invalid_request",
+                "error_description": f"Unsupported token_endpoint_auth_method: {method}",
+            },
+        )
+    return None
+
+
+def _invalid_grant(description: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=400,
+        content={"error": "invalid_grant", "error_description": description},
+    )
 
 
 async def oauth_token(request: Request) -> JSONResponse:
@@ -942,13 +976,14 @@ async def oauth_token(request: Request) -> JSONResponse:
             refresh_token = create_refresh_token(user["id"], config.jwt, expire_days=refresh_ttl)
 
             # Save refresh token (hash full token, consistent with /auth/login)
-            from datetime import datetime, timezone
 
             refresh_hash = hash_token(refresh_token)
             refresh_payload = decode_token_unsafe(refresh_token)
             expires_at = datetime.fromtimestamp(refresh_payload["exp"], tz=timezone.utc)
 
-            save_refresh_token(config.auth.sqlite_path, user["id"], refresh_hash, expires_at)
+            refresh_tokens.save(
+                config.auth.sqlite_path, user["id"], refresh_hash, expires_at, client_id=client_id
+            )
 
             # Update current access token JTI in database
             access_jti = get_token_jti(access_token)
@@ -1031,7 +1066,9 @@ async def oauth_token(request: Request) -> JSONResponse:
 
             # Verify refresh token is not revoked (hash full token, consistent with /auth/login)
             refresh_hash = hash_token(refresh_token_value)
-            user_id = verify_refresh_token(config.auth.sqlite_path, refresh_hash)
+            # A token exchanged a moment ago is revoked but may still be taken
+            record = refresh_tokens.find(config.auth.sqlite_path, refresh_hash)
+            user_id = record["user_id"] if record else None
 
             if not user_id:
                 logger.warning("OAuth refresh failed: token revoked or not found")
@@ -1054,9 +1091,41 @@ async def oauth_token(request: Request) -> JSONResponse:
                     },
                 )
 
+            assert record is not None  # a user id came from it
+            refresh_client_id = data.get("client_id") or _parse_basic_auth(request)[0]
+            bound_to = record.get("client_id")
+            if bound_to and refresh_client_id != bound_to:
+                logger.warning("OAuth refresh failed: token was issued to another client")
+                return _invalid_grant("Refresh token was issued to another client")
+            if refresh_client_id:
+                registered = get_oauth_client_by_client_id(
+                    config.auth.sqlite_path, refresh_client_id
+                )
+                if registered:
+                    refused = _authenticate_client(request, data, registered, refresh_client_id)
+                    if refused:
+                        return refused
+
+            try:
+                family_id = refresh_tokens.exchange(config.auth.sqlite_path, record)
+            except refresh_tokens.TokenReused:
+                log_auth_event(
+                    config.auth.sqlite_path,
+                    "refresh_token_reused",
+                    user_id=user["id"],
+                    username=user["username"],
+                    ip_address=_get_client_ip(request),
+                    user_agent=request.headers.get("user-agent"),
+                    success=False,
+                    details="Spent refresh token presented again; sign-in revoked. "
+                    f"client_id={refresh_client_id or ''}",
+                )
+                return _invalid_grant("Refresh token was already used")
+            if family_id is None:
+                return _invalid_grant("Refresh token revoked or invalid")
+
             # Create new access token with dynamic TTL from settings
-            access_ttl, _ = _get_token_ttl(config)
-            refresh_client_id = data.get("client_id")
+            access_ttl, refresh_ttl = _get_token_ttl(config)
             new_access_token = create_access_token(
                 user["id"],
                 user["username"],
@@ -1064,10 +1133,21 @@ async def oauth_token(request: Request) -> JSONResponse:
                 config.jwt,
                 expire_minutes=access_ttl,
                 client_id=refresh_client_id,
+                audience=record.get("audience"),
+            )
+            new_refresh_token = create_refresh_token(user["id"], config.jwt, refresh_ttl)
+            new_claims = decode_token_unsafe(new_refresh_token)
+            refresh_tokens.save(
+                config.auth.sqlite_path,
+                user["id"],
+                hash_token(new_refresh_token),
+                datetime.fromtimestamp(new_claims["exp"], tz=timezone.utc),
+                client_id=bound_to or refresh_client_id,
+                audience=record.get("audience"),
+                family_id=family_id,
             )
 
             # Update current access token JTI in database
-            from datetime import datetime, timezone
 
             access_jti = get_token_jti(new_access_token)
             access_payload = decode_token_unsafe(new_access_token)
@@ -1100,6 +1180,7 @@ async def oauth_token(request: Request) -> JSONResponse:
                     "access_token": new_access_token,
                     "token_type": "bearer",
                     "expires_in": access_ttl * 60,
+                    "refresh_token": new_refresh_token,
                 },
             )
 
@@ -1145,37 +1226,9 @@ async def oauth_token(request: Request) -> JSONResponse:
                             "error_description": "redirect_uri not registered for this client",
                         },
                     )
-                auth_method = registered_client.get("token_endpoint_auth_method") or "none"
-                if auth_method == "client_secret_basic":
-                    basic_id, basic_secret = _parse_basic_auth(request)
-                    if basic_id != client_id or not verify_client_secret(
-                        registered_client, basic_secret
-                    ):
-                        return JSONResponse(
-                            status_code=401,
-                            headers={"WWW-Authenticate": 'Basic realm="oauth"'},
-                            content={
-                                "error": "invalid_client",
-                                "error_description": "Invalid client authentication",
-                            },
-                        )
-                elif auth_method == "client_secret_post":
-                    if not verify_client_secret(registered_client, data.get("client_secret")):
-                        return JSONResponse(
-                            status_code=401,
-                            content={
-                                "error": "invalid_client",
-                                "error_description": "Invalid client authentication",
-                            },
-                        )
-                elif auth_method != "none":
-                    return JSONResponse(
-                        status_code=400,
-                        content={
-                            "error": "invalid_request",
-                            "error_description": f"Unsupported token_endpoint_auth_method: {auth_method}",
-                        },
-                    )
+                refused = _authenticate_client(request, data, registered_client, client_id)
+                if refused:
+                    return refused
             else:
                 # Not registered — accept URL-based client_id (public client)
                 from urllib.parse import urlparse
@@ -1288,13 +1341,19 @@ async def oauth_token(request: Request) -> JSONResponse:
                     )
 
             # Save refresh token (hash full token, consistent with /auth/login)
-            from datetime import datetime, timezone
 
             refresh_hash = hash_token(refresh_token)
             refresh_payload = decode_token_unsafe(refresh_token)
             expires_at = datetime.fromtimestamp(refresh_payload["exp"], tz=timezone.utc)
 
-            save_refresh_token(config.auth.sqlite_path, user["id"], refresh_hash, expires_at)
+            refresh_tokens.save(
+                config.auth.sqlite_path,
+                user["id"],
+                refresh_hash,
+                expires_at,
+                client_id=client_id,
+                audience=code_info.get("resource"),
+            )
 
             # Update current access token JTI in database
             access_jti = get_token_jti(access_token)

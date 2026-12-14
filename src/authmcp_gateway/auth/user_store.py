@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, cast
 
 # Unified DB context manager — re-exported for backward compatibility
+from authmcp_gateway.auth import refresh_tokens
 from authmcp_gateway.db import get_db as get_db_connection  # noqa: F401
 
 # File-based logging setup
@@ -132,6 +133,8 @@ def init_database(db_path: str):
         cursor.execute("""
             CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)
         """)
+        refresh_tokens.add_columns(cursor)
+
         cursor.execute("""
             CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_id ON refresh_tokens(user_id)
         """)
@@ -417,26 +420,6 @@ def try_upgrade_password_hash(
         logger.exception("Failed to upgrade password hash for user '%s'", username)
 
 
-def save_refresh_token(db_path: str, user_id: int, token_hash: str, expires_at: datetime):
-    """Save refresh token hash.
-
-    Args:
-        db_path: Path to SQLite database file
-        user_id: User ID
-        token_hash: SHA256 hash of refresh token
-        expires_at: Token expiration datetime
-    """
-    with get_db_connection(db_path) as conn:
-        cursor = conn.cursor()
-        cursor.execute(
-            """
-            INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
-            VALUES (?, ?, ?)
-            """,
-            (user_id, token_hash, expires_at.isoformat()),
-        )
-
-
 def verify_refresh_token(db_path: str, token_hash: str) -> Optional[int]:
     """Verify refresh token and return user_id.
 
@@ -463,18 +446,6 @@ def verify_refresh_token(db_path: str, token_hash: str) -> Optional[int]:
         return row["user_id"] if row else None
 
 
-def revoke_refresh_token(db_path: str, token_hash: str):
-    """Revoke refresh token.
-
-    Args:
-        db_path: Path to SQLite database file
-        token_hash: SHA256 hash of refresh token
-    """
-    with get_db_connection(db_path) as conn:
-        cursor = conn.cursor()
-        cursor.execute("UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = ?", (token_hash,))
-
-
 def revoke_all_user_tokens(db_path: str, user_id: int):
     """Revoke all refresh tokens for a user.
 
@@ -484,7 +455,10 @@ def revoke_all_user_tokens(db_path: str, user_id: int):
     """
     with get_db_connection(db_path) as conn:
         cursor = conn.cursor()
-        cursor.execute("UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?", (user_id,))
+        cursor.execute(
+            "UPDATE refresh_tokens SET revoked = 1, rotated_at = NULL WHERE user_id = ?",
+            (user_id,),
+        )
 
 
 def blacklist_token(db_path: str, token_jti: str, expires_at: datetime):

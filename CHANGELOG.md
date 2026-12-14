@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-14
+
+### Security
+- Each OAuth refresh now returns a new refresh token and spends the old one
+  (OAuth 2.1, MCP authorization). The old one is still taken for 60 seconds, for
+  clients that refresh twice at once; using it later ends the whole sign-in.
+- A refresh token is good only for the client it was issued to, and a
+  confidential client must authenticate. Tokens issued before this release are
+  bound to the client that first uses them.
+- A refresh keeps the audience of the sign-in.
+- `/auth/refresh` no longer accepts tokens issued to OAuth clients; they renew at
+  `/oauth/token`. Logout revokes every token that came from the same sign-in.
+
+A client that keeps using one stored refresh token has to save the new one from
+each response. `scripts/codex_refresh_mcp.py` already does.
+
 ## [1.4.0] - 2026-12-14
 
 ### Added
