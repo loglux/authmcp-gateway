@@ -4,10 +4,13 @@
 
 {% block content %}
 <div x-data="mcpActivity()">
-    <div class="flex justify-between items-center mb-6">
+    <div class="page-header">
         <div>
-            <h1 class="text-2xl font-bold text-gray-900">MCP Activity Monitor</h1>
-            <p class="text-sm text-gray-600 mt-1">Real-time monitoring of MCP requests and tool usage</p>
+            <h1 class="page-title">
+                <i data-lucide="activity" class="w-8 h-8 text-blue-600"></i>
+                MCP Activity
+            </h1>
+            <p class="text-gray-600 mt-2">Real-time monitoring of MCP requests and tool usage</p>
         </div>
         <div class="flex items-center gap-3">
             <div class="flex items-center gap-2">
@@ -18,20 +21,20 @@
                 <span class="text-sm text-gray-600">Live</span>
             </div>
             <div class="flex items-center gap-1 bg-gray-100 rounded-md p-1">
-                <button @click="setWindow(1800)" :class="lastSeconds === 1800 ? 'bg-white shadow text-gray-900' : 'text-gray-600'"
-                        class="px-2 py-1 text-xs rounded-md transition">30m</button>
-                <button @click="setWindow(3600)" :class="lastSeconds === 3600 ? 'bg-white shadow text-gray-900' : 'text-gray-600'"
-                        class="px-2 py-1 text-xs rounded-md transition">1h</button>
-                <button @click="setWindow(7200)" :class="lastSeconds === 7200 ? 'bg-white shadow text-gray-900' : 'text-gray-600'"
-                        class="px-2 py-1 text-xs rounded-md transition">2h</button>
-                <button @click="setWindow(21600)" :class="lastSeconds === 21600 ? 'bg-white shadow text-gray-900' : 'text-gray-600'"
-                        class="px-2 py-1 text-xs rounded-md transition">6h</button>
-                <button @click="setWindow(86400)" :class="lastSeconds === 86400 ? 'bg-white shadow text-gray-900' : 'text-gray-600'"
-                        class="px-2 py-1 text-xs rounded-md transition">24h</button>
+                <button @click="setWindow(1800)" :class="lastSeconds === 1800 && 'segment-active'"
+                        class="segment">30m</button>
+                <button @click="setWindow(3600)" :class="lastSeconds === 3600 && 'segment-active'"
+                        class="segment">1h</button>
+                <button @click="setWindow(7200)" :class="lastSeconds === 7200 && 'segment-active'"
+                        class="segment">2h</button>
+                <button @click="setWindow(21600)" :class="lastSeconds === 21600 && 'segment-active'"
+                        class="segment">6h</button>
+                <button @click="setWindow(86400)" :class="lastSeconds === 86400 && 'segment-active'"
+                        class="segment">24h</button>
             </div>
             <button @click="toggleAutoRefresh()" 
-                    :class="autoRefresh ? 'bg-green-600' : 'bg-gray-400'"
-                    class="px-3 py-1.5 text-white text-sm rounded-md hover:opacity-90 transition">
+                    :class="autoRefresh ? 'btn-primary' : 'btn-secondary'"
+                    class="btn btn-sm">
                 <span x-show="autoRefresh">Auto-refresh ON</span>
                 <span x-show="!autoRefresh">Auto-refresh OFF</span>
             </button>
@@ -41,7 +44,7 @@
     <!-- Live Stats Cards -->
     <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
         <!-- Requests per minute -->
-        <div class="bg-white rounded-lg shadow p-4 border-l-4 border-blue-500">
+        <div class="stat-card p-4 border-blue-500">
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-sm text-gray-600">Requests/min</p>
@@ -54,7 +57,7 @@
         </div>
 
         <!-- Average response time -->
-        <div class="bg-white rounded-lg shadow p-4 border-l-4 border-purple-500">
+        <div class="stat-card p-4 border-purple-500">
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-sm text-gray-600">Avg Response</p>
@@ -69,7 +72,7 @@
         </div>
 
         <!-- Success rate -->
-        <div class="bg-white rounded-lg shadow p-4 border-l-4 border-green-500">
+        <div class="stat-card p-4 border-green-500">
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-sm text-gray-600">Success Rate</p>
@@ -84,7 +87,7 @@
         </div>
 
         <!-- Total requests -->
-        <div class="bg-white rounded-lg shadow p-4 border-l-4 border-orange-500">
+        <div class="stat-card p-4 border-orange-500">
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-sm text-gray-600">Total (Last hour)</p>
@@ -101,29 +104,29 @@
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <!-- Live Request Feed (2 columns) -->
         <div class="lg:col-span-2">
-            <div class="bg-white rounded-lg shadow">
-                <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
-                    <h2 class="text-lg font-semibold text-gray-900">Live Request Feed</h2>
-                    <span class="text-sm text-gray-500" x-text="'Last ' + lastSeconds + 's'"></span>
+            <div class="card">
+                <div class="card-header justify-between">
+                    <h2 class="text-lg font-semibold">Live Request Feed</h2>
+                    <span class="text-sm text-white/80" x-text="'Last ' + lastSeconds + 's'"></span>
                 </div>
                 <div class="p-4">
                     <!-- Filter controls -->
                     <div class="flex gap-2 mb-4">
                         <select x-model="filterMethod" @change="syncEventKind(); loadRequests()" 
-                                class="px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                class="field-input text-sm w-auto">
                             <option value="">All Methods</option>
                             <option value="tools/list">tools/list</option>
                             <option value="tools/call">tools/call</option>
                             <option value="initialize">initialize</option>
                         </select>
                         <select x-model="filterEventKind" @change="loadRequests()" 
-                                class="px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                class="field-input text-sm w-auto">
                             <option value="work">Work (tools/call)</option>
                             <option value="">All Events</option>
                             <option value="system">System (initialize/tools/list)</option>
                         </select>
                         <select x-model="filterSuccess" @change="loadRequests()" 
-                                class="px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                class="field-input text-sm w-auto">
                             <option value="">All Status</option>
                             <option value="true">Success Only</option>
                             <option value="false">Failed Only</option>
@@ -134,7 +137,7 @@
                     <div class="space-y-2 max-h-[600px] overflow-y-auto">
                         <template x-if="requests.length === 0">
                             <div class="text-center py-8 text-gray-500">
-                                <i data-lucide="inbox" class="w-12 h-12 mx-auto mb-2 text-gray-400"></i>
+                                <i data-lucide="inbox" class="empty-icon"></i>
                                 <p>No requests in the last <span x-text="lastSeconds"></span> seconds</p>
                             </div>
                         </template>
@@ -164,13 +167,13 @@
                                             <span class="text-xs text-gray-500">→ <span x-text="req.tool_name"></span></span>
                                         </template>
                                         <template x-if="req.server_name">
-                                            <span class="px-2 py-0.5 text-xs bg-blue-100 text-blue-700 rounded" x-text="req.server_name"></span>
+                                            <span class="badge badge-info" x-text="req.server_name"></span>
                                         </template>
                                         <template x-if="req.event_kind === 'system'">
-                                            <span class="px-2 py-0.5 text-xs bg-gray-100 text-gray-600 rounded">system</span>
+                                            <span class="badge badge-neutral">system</span>
                                         </template>
                                         <template x-if="req.is_suspicious">
-                                            <span class="px-2 py-0.5 text-xs bg-red-100 text-red-700 rounded">⚠ Suspicious</span>
+                                            <span class="badge badge-danger">⚠ Suspicious</span>
                                         </template>
                                     </div>
                                     <div class="flex items-center gap-3 text-xs text-gray-500">
@@ -208,7 +211,7 @@
 
                                 <!-- Response time badge -->
                                 <div class="flex-shrink-0">
-                                    <span class="px-2 py-1 text-xs font-medium rounded"
+                                    <span class="badge"
                                           :class="getResponseTimeClass(req.response_time_ms)">
                                         <span x-text="Math.round(req.response_time_ms)"></span>ms
                                     </span>
@@ -222,14 +225,14 @@
 
         <!-- Top Tools (1 column) -->
         <div class="lg:col-span-1">
-            <div class="bg-white rounded-lg shadow">
-                <div class="px-6 py-4 border-b border-gray-200">
-                    <h2 class="text-lg font-semibold text-gray-900">Top Tools (1h)</h2>
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="text-lg font-semibold">Top Tools (1h)</h2>
                 </div>
                 <div class="p-4">
                     <template x-if="stats.top_tools && stats.top_tools.length === 0">
                         <div class="text-center py-8 text-gray-500">
-                            <i data-lucide="wrench" class="w-12 h-12 mx-auto mb-2 text-gray-400"></i>
+                            <i data-lucide="wrench" class="empty-icon"></i>
                             <p class="text-sm">No tool usage yet</p>
                         </div>
                     </template>
@@ -252,14 +255,14 @@
             </div>
 
             <!-- By Server breakdown -->
-            <div class="bg-white rounded-lg shadow mt-6">
-                <div class="px-6 py-4 border-b border-gray-200">
-                    <h2 class="text-lg font-semibold text-gray-900">By Server (1h)</h2>
+            <div class="card mt-6">
+                <div class="card-header">
+                    <h2 class="text-lg font-semibold">By Server (1h)</h2>
                 </div>
                 <div class="p-4">
                     <template x-if="!stats.by_server || Object.keys(stats.by_server).length === 0">
                         <div class="text-center py-8 text-gray-500">
-                            <i data-lucide="server" class="w-12 h-12 mx-auto mb-2 text-gray-400"></i>
+                            <i data-lucide="server" class="empty-icon"></i>
                             <p class="text-sm">No server activity yet</p>
                         </div>
                     </template>
@@ -275,10 +278,10 @@
                 </div>
             </div>
 
-            <div class="bg-white rounded-lg shadow mt-6">
-                <div class="px-6 py-4 border-b border-gray-200 flex items-center gap-2">
-                    <i data-lucide="shield-check" class="w-5 h-5 text-indigo-600"></i>
-                    <h2 class="text-lg font-semibold text-gray-900">MCP Auth Events</h2>
+            <div class="card mt-6">
+                <div class="card-header">
+                    <i data-lucide="shield-check" class="w-5 h-5"></i>
+                    <h2 class="text-lg font-semibold">MCP Auth Events</h2>
                 </div>
                 <div class="p-4">
                     <template x-if="authEvents.length === 0">
@@ -299,8 +302,8 @@
                                 </div>
                                 <div class="flex-1 min-w-0">
                                     <div class="flex items-center gap-2 mb-1">
-                                        <span class="text-xs font-semibold px-2 py-0.5 rounded"
-                                              :class="ev.event_type === 'mcp_oauth_error' ? 'bg-rose-100 text-rose-700' : 'bg-indigo-100 text-indigo-700'"
+                                        <span class="badge"
+                                              :class="ev.event_type === 'mcp_oauth_error' ? 'badge-danger' : 'badge-info'"
                                               x-text="ev.event_type"></span>
                                         <span class="text-sm font-medium text-gray-900" x-text="ev.username || 'Unknown'"></span>
                                     </div>
@@ -440,10 +443,10 @@ function mcpActivity() {
         },
 
         getResponseTimeClass(ms) {
-            if (ms < 100) return 'bg-green-100 text-green-700';
-            if (ms < 500) return 'bg-yellow-100 text-yellow-700';
-            if (ms < 1000) return 'bg-orange-100 text-orange-700';
-            return 'bg-red-100 text-red-700';
+            if (ms < 100) return 'badge-success';
+            if (ms < 500) return 'badge-warning';
+            if (ms < 1000) return 'badge-caution';
+            return 'badge-danger';
         },
 
         getToolPercentage(count) {

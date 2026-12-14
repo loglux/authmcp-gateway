@@ -5,7 +5,7 @@
 {% block content %}
 <!-- Header -->
 <div class="mb-8">
-    <h1 class="text-3xl font-bold text-gray-900 flex items-center gap-3">
+    <h1 class="page-title">
         <i data-lucide="shield-check" class="w-8 h-8 text-red-600"></i>
         MCP Security Audit
     </h1>
@@ -13,38 +13,38 @@
 </div>
 
 <!-- Audit Form -->
-<div class="bg-white rounded-xl shadow-sm p-6 mb-6">
+<div class="card p-6 mb-6">
     <form id="auditForm" class="space-y-4" autocomplete="off">
         <div>
-            <label for="mcp_url" class="block text-sm font-medium text-gray-700 mb-2">
+            <label for="mcp_url" class="field-label">
                 MCP Server URL <span class="text-red-500">*</span>
             </label>
             <input type="text" id="mcp_url" name="mcp_server_url" required 
                    autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
                    placeholder="https://mcp-server.example.com/mcp/v1"
-                   class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500">
+                   class="field-input">
             <p class="text-sm text-gray-500 mt-1">Full URL to the MCP endpoint</p>
         </div>
         
         <div>
-            <label for="bearer_token" class="block text-sm font-medium text-gray-700 mb-2">
+            <label for="bearer_token" class="field-label">
                 Bearer Token <span class="text-gray-400">(optional)</span>
             </label>
             <input type="text" id="bearer_token" name="api_bearer_token"
                    autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false"
                    placeholder="Optional authentication token"
-                   class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 font-mono">
+                   class="field-input font-mono">
             <p class="text-sm text-gray-500 mt-1">Provide only if server requires authentication</p>
         </div>
         
         <div class="flex gap-3">
             <button type="button" onclick="runAudit()"
-                    class="px-6 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors flex items-center gap-2">
+                    class="btn btn-danger">
                 <i data-lucide="play" class="w-4 h-4"></i>
                 Run Audit
             </button>
             <button type="button" onclick="exportResults()" id="exportBtn" disabled
-                    class="px-6 py-2 bg-gray-400 text-white rounded-lg cursor-not-allowed flex items-center gap-2">
+                    class="btn btn-secondary">
                 <i data-lucide="download" class="w-4 h-4"></i>
                 Export JSON
             </button>
@@ -60,8 +60,8 @@
     </div>
     
     <!-- Test Results -->
-    <div class="bg-white rounded-xl shadow-sm overflow-hidden">
-        <div class="bg-gradient-to-r from-red-600 to-rose-600 px-6 py-4 flex items-center gap-2 text-white">
+    <div class="card">
+        <div class="card-header">
             <i data-lucide="shield-alert" class="w-5 h-5"></i>
             <h3 class="font-semibold">Audit Results</h3>
         </div>
@@ -102,8 +102,6 @@ async function runAudit() {
     document.getElementById('resultsContainer').classList.add('hidden');
     document.getElementById('loadingSpinner').classList.remove('hidden');
     document.getElementById('exportBtn').disabled = true;
-    document.getElementById('exportBtn').classList.add('bg-gray-400', 'cursor-not-allowed');
-    document.getElementById('exportBtn').classList.remove('bg-blue-600', 'hover:bg-blue-700');
     
     try {
         const response = await fetch('/admin/api/run-mcp-audit', {
@@ -127,8 +125,6 @@ async function runAudit() {
         
         // Enable export button
         document.getElementById('exportBtn').disabled = false;
-        document.getElementById('exportBtn').classList.remove('bg-gray-400', 'cursor-not-allowed');
-        document.getElementById('exportBtn').classList.add('bg-blue-600', 'hover:bg-blue-700');
         
     } catch (error) {
         showToast(error.message, 'error');
@@ -143,19 +139,19 @@ function displayResults(data) {
     
     // Display summary
     const summaryHtml = `
-        <div class="bg-white rounded-lg shadow-sm p-4">
+        <div class="card p-4">
             <div class="text-sm text-gray-500">Total Tests</div>
             <div class="text-2xl font-bold text-gray-900">${data.summary.total}</div>
         </div>
-        <div class="bg-green-50 rounded-lg shadow-sm p-4">
+        <div class="card p-4 bg-green-50">
             <div class="text-sm text-green-600">Passed</div>
             <div class="text-2xl font-bold text-green-700">${data.summary.passed}</div>
         </div>
-        <div class="bg-red-50 rounded-lg shadow-sm p-4">
+        <div class="card p-4 bg-red-50">
             <div class="text-sm text-red-600">Failed</div>
             <div class="text-2xl font-bold text-red-700">${data.summary.failed}</div>
         </div>
-        <div class="bg-yellow-50 rounded-lg shadow-sm p-4">
+        <div class="card p-4 bg-yellow-50">
             <div class="text-sm text-yellow-600">Warnings</div>
             <div class="text-2xl font-bold text-yellow-700">${data.summary.warned}</div>
         </div>

@@ -5,9 +5,9 @@
 {% block content %}
 <div x-data="settingsManager()">
     <!-- Header -->
-    <div class="flex items-center justify-between mb-8">
+    <div class="page-header">
         <div>
-            <h1 class="text-3xl font-bold text-gray-900 flex items-center gap-3">
+            <h1 class="page-title">
                 <i data-lucide="settings" class="w-8 h-8 text-blue-600"></i>
                 Settings
             </h1>
@@ -17,21 +17,21 @@
 
     <!-- Success Alert -->
     <div x-show="showSuccess" x-cloak
-         class="mb-6 p-4 bg-green-50 border-l-4 border-green-500 text-green-800 rounded-lg flex items-center gap-2">
+         class="alert alert-success">
         <i data-lucide="check-circle" class="w-5 h-5"></i>
         <span>Settings saved successfully!</span>
     </div>
 
     <!-- Error Alert -->
     <div x-show="showError" x-cloak
-         class="mb-6 p-4 bg-red-50 border-l-4 border-red-500 text-red-800 rounded-lg flex items-center gap-2">
+         class="alert alert-error">
         <i data-lucide="alert-triangle" class="w-5 h-5"></i>
         <span x-text="errorMessage"></span>
     </div>
 
     <!-- API Access Token Section -->
-    <div class="bg-white rounded-xl shadow-sm overflow-hidden mb-6">
-        <div class="bg-gradient-to-r from-purple-600 to-pink-600 px-6 py-4 flex items-center gap-2 text-white">
+    <div class="card mb-6">
+        <div class="card-header">
             <i data-lucide="shield-check" class="w-5 h-5"></i>
             <h2 class="text-lg font-semibold">API Access Token</h2>
         </div>
@@ -40,12 +40,12 @@
             
             <!-- Access Token -->
             <div>
-                <label class="block text-sm font-medium text-gray-700 mb-2">Your Access Token</label>
+                <label class="field-label">Your Access Token</label>
                 <div class="flex gap-2">
                     <input type="text" readonly id="accessToken" value="{{ access_token }}" 
-                           class="flex-1 px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 font-mono text-sm">
+                           class="field-input field-copy">
                     <button onclick="copyAccessToken()" 
-                            class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2">
+                            class="btn btn-primary">
                         <i data-lucide="copy" class="w-4 h-4"></i>
                         Copy
                     </button>
@@ -55,12 +55,12 @@
 
             <!-- MCP Client Format -->
             <div>
-                <label class="block text-sm font-medium text-gray-700 mb-2">For GitHub Copilot CLI</label>
+                <label class="field-label">For GitHub Copilot CLI</label>
                 <div class="flex gap-2">
                     <input type="text" readonly id="mcpHeaderJson" value='{"Authorization": "Bearer {{ access_token }}"}'
-                           class="flex-1 px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 font-mono text-sm">
+                           class="field-input field-copy">
                     <button onclick="copyMcpHeader()" 
-                            class="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors flex items-center gap-2">
+                            class="btn btn-primary">
                         <i data-lucide="copy" class="w-4 h-4"></i>
                         Copy JSON
                     </button>
@@ -71,7 +71,7 @@
             <!-- Refresh Token Button -->
             <div class="pt-2 border-t border-gray-200">
                 <button onclick="rotateAccessToken()" 
-                        class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors flex items-center gap-2">
+                        class="btn btn-secondary">
                     <i data-lucide="refresh-cw" class="w-4 h-4"></i>
                     Rotate Token
                 </button>
@@ -80,36 +80,36 @@
     </div>
 
     <!-- JWT Token Settings -->
-    <div class="bg-white rounded-xl shadow-sm overflow-hidden mb-6">
-        <div class="bg-gradient-to-r from-blue-600 to-cyan-600 px-6 py-4 flex items-center gap-2 text-white">
+    <div class="card mb-6">
+        <div class="card-header">
             <i data-lucide="key" class="w-5 h-5"></i>
             <h2 class="text-lg font-semibold">JWT Token Settings</h2>
         </div>
         <div class="p-6">
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">Access Token Lifetime (minutes)</label>
+                    <label class="field-label">Access Token Lifetime (minutes)</label>
                     <input type="number" id="accessTokenTTL" min="1" max="525600" required
-                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                           class="field-input">
                     <p class="text-xs text-gray-500 mt-1">Recommended: 1440 (24 hours), 10080 (7 days), 43200 (30 days)</p>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">Refresh Token Lifetime (days)</label>
+                    <label class="field-label">Refresh Token Lifetime (days)</label>
                     <input type="number" id="refreshTokenTTL" min="1" max="365" required
-                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                           class="field-input">
                     <p class="text-xs text-gray-500 mt-1">Recommended: 7, 30, or 90 days</p>
                 </div>
             </div>
             <div class="mt-4 flex items-start">
                 <input type="checkbox" id="enforceSingleSession"
-                       class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 mt-1">
+                       class="field-check mt-1">
                 <div class="ml-3">
                     <label for="enforceSingleSession" class="font-medium text-gray-900">Enforce Single Session</label>
                     <p class="text-sm text-gray-600">When enabled, new logins invalidate previous access tokens (one active token per user).</p>
                     <p class="text-xs text-gray-500 mt-1">If Codex runs on multiple machines, disable this to avoid logouts (tokens are stored locally per machine).</p>
                 </div>
             </div>
-            <div class="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-lg">
+            <div class="info-box mt-4">
                 <div class="flex items-start gap-2">
                     <i data-lucide="info" class="w-5 h-5 text-blue-600 mt-0.5"></i>
                     <div class="text-sm text-blue-800">
@@ -122,36 +122,36 @@
     </div>
 
     <!-- Password Policy -->
-    <div class="bg-white rounded-xl shadow-sm overflow-hidden mb-6">
-        <div class="bg-gradient-to-r from-cyan-600 to-blue-600 px-6 py-4 flex items-center gap-2 text-white">
+    <div class="card mb-6">
+        <div class="card-header">
             <i data-lucide="shield-check" class="w-5 h-5"></i>
             <h2 class="text-lg font-semibold">Password Policy</h2>
         </div>
         <div class="p-6">
             <div class="mb-4">
-                <label class="block text-sm font-medium text-gray-700 mb-2">Minimum Length</label>
+                <label class="field-label">Minimum Length</label>
                 <input type="number" id="passwordMinLength" min="4" max="128" required
-                       class="w-full md:w-64 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                       class="field-input md:w-64">
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div class="flex items-center">
                     <input type="checkbox" id="requireUppercase"
-                           class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+                           class="field-check">
                     <label for="requireUppercase" class="ml-2 text-sm text-gray-700">Require Uppercase</label>
                 </div>
                 <div class="flex items-center">
                     <input type="checkbox" id="requireLowercase"
-                           class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+                           class="field-check">
                     <label for="requireLowercase" class="ml-2 text-sm text-gray-700">Require Lowercase</label>
                 </div>
                 <div class="flex items-center">
                     <input type="checkbox" id="requireDigit"
-                           class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+                           class="field-check">
                     <label for="requireDigit" class="ml-2 text-sm text-gray-700">Require Digit</label>
                 </div>
                 <div class="flex items-center">
                     <input type="checkbox" id="requireSpecial"
-                           class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+                           class="field-check">
                     <label for="requireSpecial" class="ml-2 text-sm text-gray-700">Require Special Char</label>
                 </div>
             </div>
@@ -159,8 +159,8 @@
     </div>
 
     <!-- System Settings -->
-    <div class="bg-white rounded-xl shadow-sm overflow-hidden mb-6">
-        <div class="bg-gradient-to-r from-blue-600 to-cyan-600 px-6 py-4 flex items-center gap-2 text-white">
+    <div class="card mb-6">
+        <div class="card-header">
             <i data-lucide="toggle-left" class="w-5 h-5"></i>
             <h2 class="text-lg font-semibold">System Settings</h2>
         </div>
@@ -168,7 +168,7 @@
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div class="flex items-start">
                     <input type="checkbox" id="allowRegistration"
-                           class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 mt-1">
+                           class="field-check mt-1">
                     <div class="ml-3">
                         <label for="allowRegistration" class="font-medium text-gray-900">Allow Public Registration</label>
                         <p class="text-sm text-gray-600">Enable /auth/register endpoint for public user registration</p>
@@ -176,7 +176,7 @@
                 </div>
                 <div class="flex items-start">
                     <input type="checkbox" id="authRequired"
-                           class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 mt-1">
+                           class="field-check mt-1">
                     <div class="ml-3">
                         <label for="authRequired" class="font-medium text-gray-900">Authentication Required</label>
                         <p class="text-sm text-gray-600">Require authentication for all MCP endpoints</p>
@@ -184,14 +184,14 @@
                 </div>
                 <div class="flex items-start">
                     <input type="checkbox" id="allowDcr"
-                           class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 mt-1">
+                           class="field-check mt-1">
                     <div class="ml-3">
                         <label for="allowDcr" class="font-medium text-gray-900">Allow Dynamic Client Registration (DCR)</label>
                         <p class="text-sm text-gray-600">Enable /oauth/register for MCP clients like Codex to self-register OAuth clients</p>
                     </div>
                 </div>
             </div>
-            <div class="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-lg">
+            <div class="info-box mt-4">
                 <div class="flex items-start gap-2">
                     <i data-lucide="info" class="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0"></i>
                     <div class="text-sm text-blue-800">
@@ -207,8 +207,8 @@
     </div>
 
     <!-- Rate Limits -->
-    <div class="bg-white rounded-xl shadow-sm overflow-hidden mb-6">
-        <div class="bg-gradient-to-r from-orange-600 to-red-600 px-6 py-4 flex items-center gap-2 text-white">
+    <div class="card mb-6">
+        <div class="card-header">
             <i data-lucide="gauge" class="w-5 h-5"></i>
             <h2 class="text-lg font-semibold">Rate Limits</h2>
         </div>
@@ -216,38 +216,38 @@
             <p class="text-sm text-gray-600">Per-user request limits to protect backend servers from abuse.</p>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">MCP Requests (max per window)</label>
+                    <label class="field-label">MCP Requests (max per window)</label>
                     <input type="number" id="mcpLimit" min="1" max="10000" required
-                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500">
+                           class="field-input">
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">MCP Window (seconds)</label>
+                    <label class="field-label">MCP Window (seconds)</label>
                     <input type="number" id="mcpWindow" min="1" max="86400" required
-                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500">
+                           class="field-input">
                 </div>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">Login Attempts (max per window)</label>
+                    <label class="field-label">Login Attempts (max per window)</label>
                     <input type="number" id="loginLimit" min="1" max="100" required
-                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500">
+                           class="field-input">
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">Login Window (seconds)</label>
+                    <label class="field-label">Login Window (seconds)</label>
                     <input type="number" id="loginWindow" min="1" max="86400" required
-                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500">
+                           class="field-input">
                 </div>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">Register Attempts (max per window)</label>
+                    <label class="field-label">Register Attempts (max per window)</label>
                     <input type="number" id="registerLimit" min="1" max="100" required
-                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500">
+                           class="field-input">
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">Register Window (seconds)</label>
+                    <label class="field-label">Register Window (seconds)</label>
                     <input type="number" id="registerWindow" min="1" max="86400" required
-                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500">
+                           class="field-input">
                 </div>
             </div>
             <div class="p-4 bg-orange-50 border border-orange-200 rounded-lg">
@@ -265,12 +265,12 @@
     <!-- Save Buttons -->
     <div class="flex justify-end gap-3">
         <button @click="loadSettings()"
-                class="px-6 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors flex items-center gap-2">
+                class="btn btn-secondary">
             <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
             Reset
         </button>
         <button @click="saveSettings()"
-                class="px-6 py-2 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white rounded-lg transition-colors flex items-center gap-2">
+                class="btn btn-primary">
             <i data-lucide="save" class="w-4 h-4"></i>
             Save All Settings
         </button>

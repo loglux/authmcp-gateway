@@ -5,9 +5,9 @@
 {% block content %}
 <div x-data="dashboardManager()">
     <!-- Header -->
-    <div class="flex items-center justify-between mb-8">
+    <div class="page-header">
         <div>
-            <h1 class="text-3xl font-bold text-gray-900 flex items-center gap-3">
+            <h1 class="page-title">
                 <i data-lucide="gauge" class="w-8 h-8 text-blue-600"></i>
                 Dashboard
             </h1>
@@ -16,7 +16,7 @@
         <div class="flex gap-2">
             <button 
                 @click="loadAll()"
-                class="px-4 py-2 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white rounded-lg shadow-sm transition-colors flex items-center gap-2"
+                class="btn btn-primary"
             >
                 <i data-lucide="refresh-cw" class="w-4 h-4" :class="{ 'animate-spin': loading }"></i>
                 Refresh
@@ -31,21 +31,21 @@
             Quick Actions
         </h3>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <a href="/admin/mcp-servers" class="bg-white/10 hover:bg-white/20 backdrop-blur-sm text-white rounded-lg p-4 transition-all hover:scale-105 flex items-center gap-3">
+            <a href="/admin/mcp-servers" class="hero-action">
                 <i data-lucide="server" class="w-6 h-6"></i>
                 <div>
                     <div class="font-semibold">Add MCP Server</div>
                     <div class="text-xs text-white/80">Configure backend</div>
                 </div>
             </a>
-            <a href="/admin/users" class="bg-white/10 hover:bg-white/20 backdrop-blur-sm text-white rounded-lg p-4 transition-all hover:scale-105 flex items-center gap-3">
+            <a href="/admin/users" class="hero-action">
                 <i data-lucide="user-plus" class="w-6 h-6"></i>
                 <div>
                     <div class="font-semibold">Create User</div>
                     <div class="text-xs text-white/80">Add new user</div>
                 </div>
             </a>
-            <a href="/admin/mcp-activity" class="bg-white/10 hover:bg-white/20 backdrop-blur-sm text-white rounded-lg p-4 transition-all hover:scale-105 flex items-center gap-3">
+            <a href="/admin/mcp-activity" class="hero-action">
                 <i data-lucide="activity" class="w-6 h-6"></i>
                 <div>
                     <div class="font-semibold">View Activity</div>
@@ -58,7 +58,7 @@
     <!-- MCP Stats Cards -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
         <!-- MCP Requests (24h) -->
-        <div class="bg-white rounded-xl shadow-sm p-6 border-l-4 border-blue-500 hover:shadow-md transition-shadow">
+        <div class="stat-card border-blue-500">
             <div class="flex items-center justify-between">
                 <div class="flex-1">
                     <p class="text-sm font-medium text-gray-600">MCP Requests (24h)</p>
@@ -72,7 +72,7 @@
         </div>
 
         <!-- Active Servers -->
-        <div class="bg-white rounded-xl shadow-sm p-6 border-l-4 border-emerald-500 hover:shadow-md transition-shadow">
+        <div class="stat-card border-emerald-500">
             <div class="flex items-center justify-between">
                 <div class="flex-1">
                     <p class="text-sm font-medium text-gray-600">MCP Servers</p>
@@ -90,7 +90,7 @@
         </div>
 
         <!-- Success Rate -->
-        <div class="bg-white rounded-xl shadow-sm p-6 border-l-4 border-cyan-500 hover:shadow-md transition-shadow">
+        <div class="stat-card border-cyan-500">
             <div class="flex items-center justify-between">
                 <div class="flex-1">
                     <p class="text-sm font-medium text-gray-600">Success Rate</p>
@@ -104,7 +104,7 @@
         </div>
 
         <!-- Avg Response Time -->
-        <div class="bg-white rounded-xl shadow-sm p-6 border-l-4 border-orange-500 hover:shadow-md transition-shadow">
+        <div class="stat-card border-orange-500">
             <div class="flex items-center justify-between">
                 <div class="flex-1">
                     <p class="text-sm font-medium text-gray-600">Avg Response</p>
@@ -141,8 +141,8 @@
     <!-- Main Grid -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
         <!-- MCP Servers Health -->
-        <div class="bg-white rounded-xl shadow-sm overflow-hidden">
-            <div class="bg-gradient-to-r from-emerald-600 to-cyan-600 px-6 py-4 flex items-center gap-2 text-white">
+        <div class="card">
+            <div class="card-header">
                 <i data-lucide="server" class="w-5 h-5"></i>
                 <h2 class="text-lg font-semibold">MCP Servers Health</h2>
             </div>
@@ -169,11 +169,11 @@
                                     </div>
                                 </div>
                                 <div class="flex items-center gap-2">
-                                    <span class="px-2 py-1 rounded text-xs font-semibold"
+                                    <span class="badge"
                                           :class="{
-                                              'bg-emerald-100 text-emerald-700': server.status === 'online',
-                                              'bg-red-100 text-red-700': server.status === 'error',
-                                              'bg-gray-100 text-gray-700': server.status === 'offline'
+                                              'badge-success': server.status === 'online',
+                                              'badge-danger': server.status === 'error',
+                                              'badge-neutral': server.status === 'offline'
                                           }"
                                           x-text="server.status.toUpperCase()"></span>
                                     <span class="text-xs text-gray-500" x-show="server.tools_count" x-text="server.tools_count + ' tools'"></span>
@@ -186,7 +186,7 @@
                     <a href="/admin/mcp-servers" class="text-blue-600 hover:underline text-sm">View all servers</a>
                 </div>
                 <div x-show="servers.length === 0" class="text-center py-8 text-gray-500">
-                    <i data-lucide="inbox" class="w-12 h-12 mx-auto mb-2 text-gray-300"></i>
+                    <i data-lucide="inbox" class="empty-icon"></i>
                     <p>No MCP servers configured</p>
                     <a href="/admin/mcp-servers" class="text-blue-600 hover:underline text-sm mt-2 inline-block">Add your first server</a>
                 </div>
@@ -194,8 +194,8 @@
         </div>
 
         <!-- Top Tools -->
-        <div class="bg-white rounded-xl shadow-sm overflow-hidden">
-            <div class="bg-gradient-to-r from-purple-600 to-pink-600 px-6 py-4 flex items-center gap-2 text-white">
+        <div class="card">
+            <div class="card-header">
                 <i data-lucide="wrench" class="w-5 h-5"></i>
                 <h2 class="text-lg font-semibold">Top 5 Tools (24h)</h2>
             </div>
@@ -217,7 +217,7 @@
                     </template>
                 </div>
                 <div x-show="topTools.length === 0" class="text-center py-8 text-gray-500">
-                    <i data-lucide="wrench" class="w-12 h-12 mx-auto mb-2 text-gray-300"></i>
+                    <i data-lucide="wrench" class="empty-icon"></i>
                     <p>No tool usage yet</p>
                 </div>
             </div>
@@ -226,8 +226,8 @@
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <!-- Recent MCP Activity -->
-        <div class="bg-white rounded-xl shadow-sm overflow-hidden">
-            <div class="bg-gradient-to-r from-blue-600 to-cyan-600 px-6 py-4 flex items-center justify-between text-white">
+        <div class="card">
+            <div class="card-header justify-between">
                 <div class="flex items-center gap-2">
                     <i data-lucide="activity" class="w-5 h-5"></i>
                     <h2 class="text-lg font-semibold">Recent Activity</h2>
@@ -263,15 +263,15 @@
                     </div>
                 </template>
                 <div x-show="recentRequests.length === 0" class="p-8 text-center text-gray-500">
-                    <i data-lucide="inbox" class="w-12 h-12 mx-auto mb-2 text-gray-300"></i>
+                    <i data-lucide="inbox" class="empty-icon"></i>
                     <p>No recent activity in the last 2 hours</p>
                 </div>
             </div>
         </div>
 
         <!-- MCP Auth Events -->
-        <div class="bg-white rounded-xl shadow-sm overflow-hidden">
-            <div class="bg-gradient-to-r from-indigo-600 to-purple-600 px-6 py-4 flex items-center justify-between text-white">
+        <div class="card">
+            <div class="card-header justify-between">
                 <div class="flex items-center gap-2">
                     <i data-lucide="shield-check" class="w-5 h-5"></i>
                     <h2 class="text-lg font-semibold">MCP Auth Events</h2>
@@ -298,7 +298,7 @@
                     </div>
                 </template>
                 <div x-show="mcpAuthEvents.length === 0" class="p-8 text-center text-gray-500">
-                    <i data-lucide="inbox" class="w-12 h-12 mx-auto mb-2 text-gray-300"></i>
+                    <i data-lucide="inbox" class="empty-icon"></i>
                     <p>No recent MCP auth events</p>
                 </div>
             </div>

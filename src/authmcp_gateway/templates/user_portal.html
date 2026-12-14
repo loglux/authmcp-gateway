@@ -22,7 +22,7 @@
 
 {% block content %}
 <div class="max-w-6xl mx-auto">
-    <div class="flex items-center justify-between mb-8">
+    <div class="page-header">
         <div class="flex items-center gap-3">
             <div class="p-3 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-600 text-white shadow-sm">
                 <i data-lucide="key-round" class="w-6 h-6"></i>
@@ -53,11 +53,11 @@
 
             <div class="flex items-center gap-3">
                 <button type="button" @click="loadToken"
-                        class="px-4 py-2 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white rounded-lg transition-colors">
+                        class="btn btn-primary">
                     Show Token
                 </button>
                 <button type="button" @click="rotateToken"
-                        class="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors">
+                        class="btn btn-secondary">
                     Rotate Token
                 </button>
                 <span x-show="loading" class="text-sm text-gray-500">Loading...</span>
@@ -71,21 +71,21 @@
                 <div class="mt-6 space-y-3">
                     <div class="text-sm text-gray-700 font-medium">Access Token</div>
                     <textarea readonly rows="4"
-                              class="w-full text-xs font-mono bg-gray-50 border border-gray-200 rounded-lg p-3"
+                              class="code-box w-full"
                               x-text="token"></textarea>
 
                     <div class="text-sm text-gray-700 font-medium">Authorization Header</div>
                     <input readonly
-                           class="w-full text-xs font-mono bg-gray-50 border border-gray-200 rounded-lg p-2"
+                           class="code-box w-full"
                            :value="`Authorization: Bearer ${token}`">
 
                     <div class="flex gap-2">
                         <button type="button" @click="copyToken"
-                                class="px-3 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 text-sm">
+                                class="btn btn-secondary">
                             Copy Token
                         </button>
                         <button type="button" @click="copyHeader"
-                                class="px-3 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 text-sm">
+                                class="btn btn-secondary">
                             Copy Header
                         </button>
                     </div>
@@ -99,13 +99,13 @@
                 </template>
                 <ul class="space-y-2">
                     <template x-for="s in servers" :key="s.id">
-                        <li class="flex items-center justify-between text-sm bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
+                        <li class="list-row">
                             <div class="flex flex-col">
                                 <span class="font-medium text-gray-900" x-text="s.name"></span>
                                 <span class="text-xs text-gray-500" x-text="s.endpoint"></span>
                             </div>
                             <button type="button" @click="copyEndpoint(s.endpoint)"
-                                    class="p-2 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded">
+                                    class="btn-icon btn-icon-neutral">
                                 <i data-lucide="copy" class="w-4 h-4"></i>
                             </button>
                         </li>
@@ -116,10 +116,10 @@
 
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
             <div class="text-sm font-medium text-gray-700 mb-2">Gateway Endpoint</div>
-            <div class="flex items-center justify-between text-sm bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
+            <div class="list-row">
                 <span class="text-xs text-gray-600" x-text="gatewayEndpoint || '/mcp'">/mcp</span>
                 <button type="button" @click="copyEndpoint(gatewayEndpoint || '/mcp')"
-                        class="p-2 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded">
+                        class="btn-icon btn-icon-neutral">
                     <i data-lucide="copy" class="w-4 h-4"></i>
                 </button>
             </div>

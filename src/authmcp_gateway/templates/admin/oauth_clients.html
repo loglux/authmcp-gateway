@@ -1,14 +1,14 @@
 {% extends "admin/base.html" %}
-{% from "admin/_components.html" import tabs, pager %}
+{% from "admin/_components.html" import modal, pager, tabs %}
 
 {% block title %}OAuth Clients - Auth MCP Admin{% endblock %}
 
 {% block content %}
 <div x-data="oauthClientsManager()" @click="handleAction($event)">
     <!-- Header -->
-    <div class="flex items-center justify-between mb-8">
+    <div class="page-header">
         <div>
-            <h1 class="text-3xl font-bold text-gray-900 flex items-center gap-3">
+            <h1 class="page-title">
                 <i data-lucide="shield-check" class="w-8 h-8 text-blue-600"></i>
                 OAuth Clients
             </h1>
@@ -16,7 +16,7 @@
         </div>
         <button
             @click="loadSessions(); loadClients()"
-            class="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors flex items-center gap-2"
+            class="btn btn-secondary"
         >
             <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
             Refresh
@@ -30,25 +30,25 @@
     ]) }}
 
     <!-- Active Sign-ins -->
-    <div class="bg-white rounded-xl shadow-sm overflow-hidden" x-show="tab === 'sessions'" role="tabpanel">
+    <div class="card" x-show="tab === 'sessions'" role="tabpanel">
         <div class="px-6 py-4 border-b border-gray-200">
             <p class="text-sm text-gray-600">Who can renew access right now. Times are UTC.</p>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200">
-                <thead class="bg-gradient-to-r from-blue-50 to-cyan-50">
+            <table class="data-table">
+                <thead>
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">User</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Client</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Address</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Signed In</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Last Renewed</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Expires</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Actions</th>
+                        <th>User</th>
+                        <th>Client</th>
+                        <th>Address</th>
+                        <th>Signed In</th>
+                        <th>Last Renewed</th>
+                        <th>Expires</th>
+                        <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody class="bg-white divide-y divide-gray-200" id="sessionsTableBody">
-                    <tr><td colspan="7" class="px-6 py-8 text-center text-gray-500">Loading sign-ins...</td></tr>
+                    <tr><td colspan="7" class="table-empty">Loading sign-ins...</td></tr>
                 </tbody>
             </table>
         </div>
@@ -56,27 +56,27 @@
     </div>
 
     <!-- Clients Table -->
-    <div class="bg-white rounded-xl shadow-sm overflow-hidden" x-show="tab === 'clients'" x-cloak role="tabpanel">
+    <div class="card" x-show="tab === 'clients'" x-cloak role="tabpanel">
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200">
-                <thead class="bg-gradient-to-r from-blue-50 to-cyan-50">
+            <table class="data-table">
+                <thead>
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Client ID</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Name</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Auth Method</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Redirect URIs</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Created</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Last Seen</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Token Issued</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Token Expires</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Actions</th>
+                        <th>Client ID</th>
+                        <th>Name</th>
+                        <th>Auth Method</th>
+                        <th>Redirect URIs</th>
+                        <th>Created</th>
+                        <th>Last Seen</th>
+                        <th>Token Issued</th>
+                        <th>Token Expires</th>
+                        <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody class="bg-white divide-y divide-gray-200" id="oauthClientsTableBody">
                     <tr>
-                        <td colspan="9" class="px-6 py-8 text-center">
+                        <td colspan="9" class="py-8 text-center">
                             <div class="flex justify-center">
-                                <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                                <div class="spinner"></div>
                             </div>
                             <p class="text-gray-500 mt-2">Loading clients...</p>
                         </td>
@@ -87,36 +87,19 @@
         {{ pager('pages.clients', "pageCount('clients')", "turnPage('clients', -1)", "turnPage('clients', 1)") }}
     </div>
 
-    <!-- Token Modal -->
-    <div x-show="showTokenModal"
-         x-cloak
-         role="dialog" aria-modal="true" aria-labelledby="tokenModalTitle"
-         x-effect="if (showTokenModal) { $nextTick(() => { window._tokenTrap = trapFocus($el); }) } else if (window._tokenTrap) { window._tokenTrap.release(); }"
-         class="fixed inset-0 z-50 overflow-y-auto"
-         @keydown.escape.window="showTokenModal = false">
-        <div class="flex items-center justify-center min-h-screen px-4">
-            <div class="fixed inset-0 bg-black opacity-30" @click="showTokenModal = false"></div>
-            <div class="bg-white rounded-lg shadow-xl z-10 max-w-lg w-full p-6 relative">
-                <div class="flex items-center justify-between mb-4">
-                    <h3 id="tokenModalTitle" class="text-xl font-bold text-gray-900 flex items-center gap-2">
-                        <i data-lucide="key" class="w-5 h-5 text-blue-600"></i>
-                        Registration Token
-                    </h3>
-                    <button @click="showTokenModal = false" class="text-gray-400 hover:text-gray-600">
-                        <i data-lucide="x" class="w-5 h-5"></i>
-                    </button>
-                </div>
-                <p class="text-sm text-gray-600 mb-3">Copy this token now. It won't be shown again.</p>
-                <div class="bg-gray-50 border border-gray-200 rounded-lg p-3 font-mono text-xs break-all" x-text="tokenValue"></div>
-                <div class="flex justify-end mt-4">
-                    <button @click="copyToken()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2">
-                        <i data-lucide="copy" class="w-4 h-4"></i>
-                        Copy
-                    </button>
-                </div>
-            </div>
-        </div>
+    <!-- Registration Token Modal -->
+    {% call modal('showTokenModal', 'Registration Token', 'tokenModalTitle', 'key') %}
+    <div class="modal-body">
+        <p class="text-sm text-gray-600">Copy this token now. It won't be shown again.</p>
+        <div class="code-box" x-text="tokenValue"></div>
     </div>
+    <div class="modal-actions justify-end">
+        <button type="button" @click="copyToken()" class="btn btn-primary">
+            <i data-lucide="copy" class="w-4 h-4"></i>
+            Copy
+        </button>
+    </div>
+    {% endcall %}
 </div>
 
 {% endblock %}
@@ -159,7 +142,7 @@
             async loadSessions() {
                 const tbody = document.getElementById('sessionsTableBody');
                 const row = (text, color) =>
-                    `<tr><td colspan="7" class="px-6 py-8 text-center ${color}">${esc(text)}</td></tr>`;
+                    `<tr><td colspan="7" class="py-8 text-center ${color}">${esc(text)}</td></tr>`;
                 try {
                     const resp = await fetch('/admin/api/sessions');
                     const data = await resp.json();
@@ -174,20 +157,20 @@
             renderSessions() {
                 const tbody = document.getElementById('sessionsTableBody');
                 if (!this.sessions.length) {
-                    tbody.innerHTML = `<tr><td colspan="7" class="px-6 py-8 text-center text-gray-500">Nobody is signed in.</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="7" class="table-empty">Nobody is signed in.</td></tr>`;
                     return;
                 }
                 const fmt = (value) => value ? value.slice(0, 16).replace('T', ' ') : '-';
                 tbody.innerHTML = this.pageOf('sessions').map(item => `
                         <tr>
-                            <td class="px-6 py-4 text-sm text-gray-900">${esc(item.username || '-')}</td>
-                            <td class="px-6 py-4 text-sm text-gray-900" title="${esc(item.client_id || '')}">${esc(item.client_name)}</td>
-                            <td class="px-6 py-4 text-xs font-mono text-gray-700">${esc(item.address || 'All addresses')}</td>
-                            <td class="px-6 py-4 text-xs text-gray-600">${fmt(item.signed_in_at)}</td>
-                            <td class="px-6 py-4 text-xs text-gray-600">${fmt(item.renewed_at)}</td>
-                            <td class="px-6 py-4 text-xs text-gray-600">${fmt(item.expires_at)}</td>
-                            <td class="px-6 py-4 text-sm">
-                                <button class="px-3 py-1 text-xs bg-red-600 text-white rounded hover:bg-red-700"
+                            <td class="text-gray-900">${esc(item.username || '-')}</td>
+                            <td class="text-gray-900" title="${esc(item.client_id || '')}">${esc(item.client_name)}</td>
+                            <td class="text-xs font-mono text-gray-700">${esc(item.address || 'All addresses')}</td>
+                            <td class="text-xs">${fmt(item.signed_in_at)}</td>
+                            <td class="text-xs">${fmt(item.renewed_at)}</td>
+                            <td class="text-xs">${fmt(item.expires_at)}</td>
+                            <td>
+                                <button class="btn btn-danger btn-sm"
                                         data-action="end-session"
                                         data-session-id="${esc(item.id)}">
                                     Revoke
@@ -229,9 +212,9 @@
                 const tbody = document.getElementById('oauthClientsTableBody');
                 tbody.innerHTML = `
                     <tr>
-                        <td colspan="9" class="px-6 py-8 text-center">
+                        <td colspan="9" class="py-8 text-center">
                             <div class="flex justify-center">
-                                <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                                <div class="spinner"></div>
                             </div>
                             <p class="text-gray-500 mt-2">Loading clients...</p>
                         </td>
@@ -249,7 +232,7 @@
                 } catch (e) {
                     tbody.innerHTML = `
                         <tr>
-                        <td colspan="9" class="px-6 py-8 text-center text-red-600">Error: ${esc(e.message)}</td>
+                        <td colspan="9" class="py-8 text-center text-red-600">Error: ${esc(e.message)}</td>
                         </tr>
                     `;
                 }
@@ -260,7 +243,7 @@
                     if (!this.clients.length) {
                         tbody.innerHTML = `
                             <tr>
-                        <td colspan="9" class="px-6 py-8 text-center text-gray-500">No OAuth clients registered.</td>
+                        <td colspan="9" class="table-empty">No OAuth clients registered.</td>
                             </tr>
                         `;
                         return;
@@ -283,35 +266,35 @@
 
                     tbody.innerHTML = this.pageOf('clients').map(c => `
                         <tr>
-                            <td class="px-6 py-4 text-xs font-mono text-gray-700">${esc(c.client_id)}</td>
-                            <td class="px-6 py-4 text-sm text-gray-900">${esc(c.client_name || '-')}</td>
-                            <td class="px-6 py-4 text-sm text-gray-700">
+                            <td class="text-xs font-mono text-gray-700">${esc(c.client_id)}</td>
+                            <td class="text-gray-900">${esc(c.client_name || '-')}</td>
+                            <td class="text-gray-700">
                                 <span title="${c.token_endpoint_auth_method === 'none' || !c.token_endpoint_auth_method ? 'Public client (no secret) — normal for MCP clients using PKCE' : 'Client authenticates with secret'}" class="cursor-help border-b border-dotted border-gray-400">${esc(c.token_endpoint_auth_method || 'none')}</span>
                             </td>
-                            <td class="px-6 py-4 text-xs text-gray-600">${(c.redirect_uris || []).map(u => esc(u)).join('<br>') || '-'}</td>
-                            <td class="px-6 py-4 text-sm text-gray-600">${fmt(c.created_at)}</td>
-                            <td class="px-6 py-4 text-xs text-gray-600">
+                            <td class="text-xs">${(c.redirect_uris || []).map(u => esc(u)).join('<br>') || '-'}</td>
+                            <td>${fmt(c.created_at)}</td>
+                            <td class="text-xs">
                                 ${fmt(c.last_seen_at)}
                                 ${c.last_seen_ip ? `<div class="text-[10px] text-gray-500">${esc(c.last_seen_ip)}</div>` : ''}
                                 ${c.last_seen_user_agent ? `<div class="text-[10px] text-gray-400 truncate max-w-[220px]">${esc(c.last_seen_user_agent)}</div>` : ''}
                                 ${c.last_seen_protocol ? `<div class="text-[10px] text-gray-500" title="MCP revision of the latest request">MCP ${esc(c.last_seen_protocol)}</div>` : ''}
                             </td>
-                            <td class="px-6 py-4 text-xs text-gray-600">
+                            <td class="text-xs">
                                 ${fmt(c.last_token_issued_at)}
                                 <div class="text-[10px] text-gray-500">${age(c.last_token_issued_at)}</div>
                             </td>
-                            <td class="px-6 py-4 text-xs text-gray-600">
+                            <td class="text-xs">
                                 ${fmt(c.last_token_expires_at)}
                                 <div class="text-[10px] text-gray-500">${age(c.last_token_expires_at)}</div>
                             </td>
-                            <td class="px-6 py-4 text-sm text-gray-600">
+                            <td>
                                 <div class="flex items-center gap-2">
-                                    <button class="px-3 py-1 text-xs bg-blue-600 text-white rounded hover:bg-blue-700"
+                                    <button class="btn btn-primary btn-sm"
                                             data-action="rotate"
                                             data-client-id="${esc(c.client_id)}">
                                         Rotate Token
                                     </button>
-                                    <button class="px-3 py-1 text-xs bg-red-600 text-white rounded hover:bg-red-700"
+                                    <button class="btn btn-danger btn-sm"
                                             data-action="delete"
                                             data-client-id="${esc(c.client_id)}">
                                         Delete

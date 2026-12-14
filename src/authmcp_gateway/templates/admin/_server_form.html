@@ -1,0 +1,89 @@
+{# The fields of an MCP server, shared by the "add" and "edit" dialogs. `prefix`
+   starts every element id; `auth` is the Alpine flag holding the chosen auth type. #}
+{% macro hint(text='', expression='') -%}
+<p class="field-hint">
+    <i data-lucide="info" class="hint-icon"></i>
+    <span{% if expression %} x-text="{{ expression }}"{% endif %}>{{ text }}</span>
+</p>
+{%- endmacro %}
+
+{% macro server_fields(prefix, auth, default_timeout, editing=false) -%}
+<div>
+    <label class="field-label">Name <span class="field-required">*</span></label>
+    <input type="text" id="{{ prefix }}Name" required class="field-input">
+</div>
+<div>
+    <label class="field-label">Description</label>
+    <textarea id="{{ prefix }}Description" rows="3" class="field-input resize-none"></textarea>
+</div>
+<div>
+    <label class="field-label">URL <span class="field-required">*</span></label>
+    <input type="url" id="{{ prefix }}Url" placeholder="http://localhost:8080/mcp" required class="field-input field-mono">
+    {{ hint('Full MCP endpoint URL') }}
+</div>
+<div>
+    <label class="field-label">Tool Prefix</label>
+    <input type="text" id="{{ prefix }}Prefix" placeholder="myserver_" class="field-input field-mono">
+    {{ hint('Prefix for tool names (e.g., myserver_tool1)') }}
+</div>
+<div>
+    <label class="field-label">Auth Type</label>
+    <select id="{{ prefix }}AuthType" x-model="{{ auth }}" class="field-input">
+        <option value="none">None</option>
+        <option value="bearer">Bearer Token</option>
+        <option value="basic">Basic Auth</option>
+    </select>
+</div>
+<div x-show="{{ auth }} !== 'none'">
+    <label class="field-label">Auth Token</label>
+    <input type="text" id="{{ prefix }}AuthToken" class="field-input field-mono">
+    {% if editing %}
+    <p class="field-notice">
+        <i data-lucide="alert-triangle" class="hint-icon"></i>
+        <span>Leave empty to keep existing token</span>
+    </p>
+    {% else %}
+    {{ hint(expression=auth ~ " === 'bearer' ? 'JWT or API token' : 'Username:Password (base64 encoded)'") }}
+    {% endif %}
+</div>
+<details x-show="{{ auth }} === 'bearer'" id="{{ prefix }}Renewal" class="field-group">
+    <summary class="field-label mb-0 cursor-pointer">Token renewal (optional)</summary>
+    <div class="space-y-3 mt-3">
+        {{ hint('For a server whose access token expires: the gateway renews it with a refresh token. Leave empty otherwise.') }}
+        <div>
+            <label class="field-label" for="{{ prefix }}RefreshToken">Refresh Token</label>
+            <input type="password" id="{{ prefix }}RefreshToken" autocomplete="off"{% if editing %} :placeholder="editRenewal ? 'Saved — leave empty to keep' : ''"{% endif %} class="field-input field-mono">
+        </div>
+        <div>
+            <label class="field-label" for="{{ prefix }}RefreshEndpoint">Token Endpoint</label>
+            <input type="text" id="{{ prefix }}RefreshEndpoint" placeholder="/oauth/token or https://auth.example.com/token" class="field-input field-mono">
+        </div>
+        <div>
+            <label class="field-label" for="{{ prefix }}ClientId">Client ID</label>
+            <input type="text" id="{{ prefix }}ClientId" autocomplete="off" class="field-input field-mono">
+        </div>
+        <div>
+            <label class="field-label" for="{{ prefix }}ClientSecret">Client Secret</label>
+            <input type="password" id="{{ prefix }}ClientSecret" autocomplete="new-password"{% if editing %} :placeholder="editSecret ? 'Saved — leave empty to keep' : 'Only for confidential clients'"{% else %} placeholder="Only for confidential clients"{% endif %} class="field-input field-mono">
+        </div>
+        {% if editing %}
+        <label class="field-option" x-show="editRenewal">
+            <input type="checkbox" id="{{ prefix }}RemoveRenewal" class="field-check">
+            <span>Stop renewing and forget the saved values</span>
+        </label>
+        {% endif %}
+    </div>
+</details>
+<div>
+    <label class="field-label">Request Timeout (seconds)</label>
+    <input type="number" id="{{ prefix }}Timeout" min="1" max="600" placeholder="{{ default_timeout }}" class="field-input">
+    <p class="field-hint">
+        <i data-lucide="info" class="hint-icon"></i>
+        <span>Per-server timeout override. Current global default: <strong>{{ default_timeout }}s</strong></span>
+    </p>
+</div>
+<label class="field-option field-group">
+    <input type="checkbox" id="{{ prefix }}Enabled" class="field-check"{% if not editing %} checked{% endif %}>
+    <span>Enabled</span>
+</label>
+{%- endmacro %}

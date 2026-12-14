@@ -17,3 +17,102 @@
     to { opacity: 1; transform: translateY(0); }
 }
 .fade-in { animation: fadeIn 0.5s ease-out; }
+
+/*
+ * Shared components of the admin panel and the user portal. A look that occurs in
+ * more than one place is defined here and nowhere else; templates add only layout
+ * utilities (margins, width, grid placement) on top.
+ */
+@layer components {
+    /* Page */
+    .page-header { @apply flex items-center justify-between mb-8; }
+    .page-title { @apply text-3xl font-bold text-gray-900 flex items-center gap-3; }
+
+    /* Sign-in and first-run pages */
+    .auth-page { @apply h-full bg-gradient-to-br from-blue-600 via-cyan-600 to-cyan-700; }
+    .auth-logo { @apply p-4 rounded-full bg-gradient-to-br from-blue-500 to-cyan-600; }
+    .field-icon { @apply absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none; }
+    .auth-card { @apply max-w-md w-full bg-white rounded-2xl shadow-2xl; }
+    .form-error { @apply bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm; }
+
+    /* Cards */
+    .card { @apply bg-white rounded-xl shadow-sm overflow-hidden; }
+    .card-header { @apply bg-gradient-to-r from-blue-600 to-cyan-600 px-6 py-4 flex items-center gap-2 text-white; }
+    .stat-card { @apply bg-white rounded-xl shadow-sm p-6 border-l-4 hover:shadow-md transition-shadow; }
+    .alert { @apply mb-6 p-4 border-l-4 rounded-lg flex items-center gap-2; }
+    .alert-success { @apply bg-green-50 border-green-500 text-green-800; }
+    .alert-error { @apply bg-red-50 border-red-500 text-red-800; }
+    .code-chip { @apply text-xs bg-gray-200 px-1.5 py-0.5 rounded font-mono text-gray-800; }
+    .hero-action { @apply bg-white/10 hover:bg-white/20 backdrop-blur-sm text-white rounded-lg p-4 transition-all hover:scale-105 flex items-center gap-3; }
+    .info-box { @apply bg-blue-50 border-l-4 border-blue-500 rounded-lg p-4; }
+
+    /* Nothing to show yet */
+    .empty-icon { @apply w-12 h-12 mx-auto mb-2 text-gray-300; }
+
+    /* Buttons */
+    .btn { @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed; }
+    .btn-primary { @apply bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white shadow-sm; }
+    .btn-secondary { @apply border border-gray-300 text-gray-700 hover:bg-gray-50; }
+    .btn-danger { @apply bg-red-600 hover:bg-red-700 text-white shadow-sm; }
+    .btn-sm { @apply px-3 py-1.5 gap-1.5 text-xs; }
+    .segment { @apply px-2 py-1 text-xs rounded-md transition text-gray-600; }
+    .segment-active { @apply bg-white shadow text-gray-900; }
+    .btn-lg { @apply w-full py-3 font-semibold shadow-lg hover:shadow-xl transition-all; }
+    .btn-icon { @apply inline-flex items-center justify-center p-1.5 rounded-lg transition-colors touch-manipulation; }
+    .btn-icon-primary { @apply text-blue-600 hover:bg-blue-50; }
+    .btn-icon-danger { @apply text-red-600 hover:bg-red-50; }
+    .btn-icon-neutral { @apply text-gray-600 hover:bg-gray-100; }
+
+    /* Forms */
+    .field-label { @apply block text-sm font-medium text-gray-700 mb-2; }
+    .field-input { @apply w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500; }
+    .field-lg { @apply py-3; }
+    .field-with-icon { @apply pl-10 pr-3; }
+    .field-mono { @apply font-mono text-sm break-all; }
+    .field-copy { @apply flex-1 w-auto bg-gray-50 font-mono text-sm; }
+    .field-check { @apply w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500; }
+    .field-hint { @apply text-xs text-gray-600 mt-2 flex items-start gap-1.5 leading-relaxed; }
+
+    .field-required { @apply text-red-600; }
+    .field-option { @apply flex items-center gap-3 text-sm font-medium text-gray-700; }
+    .field-group { @apply rounded-lg border border-gray-200 p-3; }
+    .field-notice { @apply text-xs text-amber-800 bg-amber-50 p-2.5 rounded mt-2 flex items-start gap-1.5 leading-relaxed; }
+    .hint-icon { @apply w-3.5 h-3.5 mt-0.5 flex-shrink-0; }
+
+    /* Tables: one class on the table styles its cells; a utility on a cell still wins */
+    .data-table { @apply min-w-full divide-y divide-gray-200; }
+    :where(.data-table thead) { @apply bg-gradient-to-r from-blue-50 to-cyan-50; }
+    :where(.data-table th) { @apply px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider; }
+    :where(.data-table td) { @apply px-6 py-4 text-sm text-gray-600; }
+    .list-row { @apply flex items-center justify-between px-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-lg; }
+    .table-empty { @apply px-6 py-8 text-center text-gray-500; }
+
+    /* Badges */
+    .badge { @apply inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-full; }
+    .badge-success { @apply bg-green-100 text-green-800; }
+    .badge-danger { @apply bg-red-100 text-red-800; }
+    .badge-warning { @apply bg-yellow-100 text-yellow-800; }
+    .badge-caution { @apply bg-orange-100 text-orange-800; }
+    .badge-info { @apply bg-blue-100 text-blue-800; }
+    .badge-neutral { @apply bg-gray-100 text-gray-700; }
+
+    /* Dialogs */
+    .modal { @apply fixed inset-0 z-50 overflow-y-auto; }
+    .modal-backdrop { @apply fixed inset-0 bg-black/60 backdrop-blur-sm; }
+    .modal-wrap { @apply flex items-center justify-center min-h-screen px-4 py-4; }
+    .modal-panel { @apply relative flex flex-col w-full max-h-[90vh] overflow-hidden bg-white rounded-xl shadow-2xl; }
+    .modal-header { @apply bg-gradient-to-r from-blue-600 to-cyan-600 px-6 py-4 flex items-center justify-between gap-4 text-white; }
+    .modal-title { @apply text-xl font-bold flex items-center gap-2; }
+    .modal-close { @apply text-white/80 hover:text-white hover:bg-white/10 rounded-lg p-2 transition-colors touch-manipulation; }
+    .modal-form { @apply flex flex-col min-h-0; }
+    .modal-body { @apply p-6 space-y-4 overflow-y-auto; }
+    .modal-actions { @apply flex gap-3 px-6 py-4 border-t border-gray-200; }
+
+    /* Waiting */
+    .spinner { @apply inline-block animate-spin rounded-full h-8 w-8 border-4 border-blue-500 border-t-transparent; }
+}
+
+@layer components {
+    /* A token or other value to copy */
+    .code-box { @apply bg-gray-50 border border-gray-200 rounded-lg p-3 font-mono text-xs break-all; }
+}

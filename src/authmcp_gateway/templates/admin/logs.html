@@ -6,9 +6,9 @@
 {% block content %}
 <div x-data="logsManager()">
     <!-- Header -->
-    <div class="flex items-center justify-between mb-8">
+    <div class="page-header">
         <div>
-            <h1 class="text-3xl font-bold text-gray-900 flex items-center gap-3">
+            <h1 class="page-title">
                 <i data-lucide="clock" class="w-8 h-8 text-blue-600"></i>
                 Authentication Logs
             </h1>
@@ -17,14 +17,14 @@
         <div class="flex gap-2">
             <button 
                 @click="cleanupOldLogs()"
-                class="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-lg shadow-sm transition-colors flex items-center gap-2"
+                class="btn btn-danger"
             >
                 <i data-lucide="trash-2" class="w-4 h-4"></i>
                 Cleanup (30d+)
             </button>
             <button 
                 @click="loadLogs()"
-                class="px-4 py-2 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white rounded-lg shadow-sm transition-colors flex items-center gap-2"
+                class="btn btn-primary"
             >
                 <i data-lucide="refresh-cw" class="w-4 h-4"></i>
                 Refresh
@@ -33,14 +33,14 @@
     </div>
 
     <!-- Filters -->
-    <div class="bg-white rounded-xl shadow-sm p-6 mb-6">
+    <div class="card p-6 mb-6">
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-                <label class="block text-sm font-medium text-gray-700 mb-2">Event Type</label>
+                <label class="field-label">Event Type</label>
                 <select 
                     x-model="filters.eventType" 
                     @change="loadLogs(true); savePreferences()"
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    class="field-input"
                 >
                     <option value="">All Events</option>
                     <option value="login">Login</option>
@@ -54,11 +54,11 @@
                 </select>
             </div>
             <div>
-                <label class="block text-sm font-medium text-gray-700 mb-2">Time Range</label>
+                <label class="field-label">Time Range</label>
                 <select 
                     x-model="filters.days" 
                     @change="loadLogs(true); savePreferences()"
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    class="field-input"
                 >
                     <option value="">All Time</option>
                     <option value="1">Last 24 hours</option>
@@ -67,11 +67,11 @@
                 </select>
             </div>
             <div>
-                <label class="block text-sm font-medium text-gray-700 mb-2">Per Page</label>
+                <label class="field-label">Per Page</label>
                 <select 
                     x-model.number="filters.limit" 
                     @change="loadLogs(true); savePreferences()"
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    class="field-input"
                 >
                     <option value="25">25</option>
                     <option value="50">50</option>
@@ -82,7 +82,7 @@
         <div class="mt-4 flex justify-end">
             <button 
                 @click="savePreferences()"
-                class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg shadow-sm transition-colors flex items-center gap-2"
+                class="btn btn-secondary"
             >
                 <i data-lucide="save" class="w-4 h-4"></i>
                 Save Preferences
@@ -91,7 +91,7 @@
     </div>
 
     <!-- Stats -->
-    <div class="bg-blue-50 border-l-4 border-blue-500 rounded-lg p-4 mb-6" x-show="total > 0">
+    <div class="info-box mb-6" x-show="total > 0">
         <p class="text-sm text-blue-800">
             Showing <span class="font-semibold" x-text="logs.length"></span> of 
             <span class="font-semibold" x-text="total"></span> total logs
@@ -99,14 +99,14 @@
     </div>
 
     <!-- Logs Container -->
-    <div class="bg-white rounded-xl shadow-sm overflow-hidden">
-        <div class="bg-gradient-to-r from-blue-600 to-cyan-600 px-6 py-4 flex items-center gap-2 text-white">
+    <div class="card">
+        <div class="card-header">
             <i data-lucide="list" class="w-5 h-5"></i>
             <h2 class="text-lg font-semibold">Recent Events</h2>
         </div>
         <div class="p-6" id="logsContainer">
             <div class="text-center py-8">
-                <div class="inline-block animate-spin rounded-full h-8 w-8 border-4 border-blue-500 border-t-transparent"></div>
+                <div class="spinner"></div>
                 <p class="text-gray-500 mt-2">Loading logs...</p>
             </div>
         </div>
@@ -183,7 +183,7 @@
                     console.error('Failed to load logs:', error);
                     document.getElementById('logsContainer').innerHTML = `
                         <div class="text-center py-8 text-red-600">
-                            <i data-lucide="alert-circle" class="w-12 h-12 mx-auto mb-2"></i>
+                            <i data-lucide="alert-circle" class="empty-icon"></i>
                             <p>Failed to load logs</p>
                         </div>
                     `;
@@ -211,7 +211,7 @@
                             <div class="flex justify-between items-start">
                                 <div class="flex-1">
                                     <div class="flex items-center gap-2 mb-2">
-                                        <span class="${badgeClass} px-2 py-1 rounded text-xs font-semibold">${log.event_type}</span>
+                                        <span class="badge ${badgeClass}">${log.event_type}</span>
                                         <span class="font-semibold text-gray-900">${esc(log.username || 'Unknown')}</span>
                                         <i data-lucide="${icon}" class="w-5 h-5 ${iconClass}"></i>
                                     </div>
@@ -241,16 +241,16 @@
             
             getEventBadgeClass(eventType) {
                 const classes = {
-                    'login': 'bg-emerald-100 text-emerald-700',
-                    'register': 'bg-blue-100 text-blue-700',
-                    'logout': 'bg-gray-100 text-gray-700',
-                    'failed_login': 'bg-red-100 text-red-700',
-                    'admin_login': 'bg-cyan-100 text-cyan-700',
-                    'mcp_oauth_authorize': 'bg-indigo-100 text-indigo-700',
-                    'mcp_oauth_token': 'bg-purple-100 text-purple-700',
-                    'mcp_oauth_error': 'bg-rose-100 text-rose-700'
+                    'login': 'badge-success',
+                    'register': 'badge-info',
+                    'logout': 'badge-neutral',
+                    'failed_login': 'badge-danger',
+                    'admin_login': 'badge-info',
+                    'mcp_oauth_authorize': 'badge-info',
+                    'mcp_oauth_token': 'badge-info',
+                    'mcp_oauth_error': 'badge-danger'
                 };
-                return classes[eventType] || 'bg-gray-100 text-gray-700';
+                return classes[eventType] || 'badge-neutral';
             },
             
             async cleanupOldLogs() {

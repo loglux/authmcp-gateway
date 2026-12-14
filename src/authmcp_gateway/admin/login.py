@@ -30,12 +30,12 @@ async def admin_login_page(request: Request) -> HTMLResponse:
     <link rel="stylesheet" href="/static/tailwind.css">
     <script src="/static/lucide.min.js"></script>
 </head>
-<body class="h-full bg-gradient-to-br from-blue-600 via-cyan-600 to-cyan-700">
+<body class="auth-page">
     <div class="min-h-full flex items-center justify-center px-4 py-12">
-        <div class="max-w-md w-full bg-white rounded-2xl shadow-2xl p-8 fade-in">
+        <div class="auth-card p-8 fade-in">
             <!-- Logo/Icon -->
             <div class="flex justify-center mb-6">
-                <div class="p-4 bg-gradient-to-br from-blue-500 to-cyan-600 rounded-full">
+                <div class="auth-logo">
                     <i data-lucide="shield-check" class="w-12 h-12 text-white"></i>
                 </div>
             </div>
@@ -50,11 +50,11 @@ async def admin_login_page(request: Request) -> HTMLResponse:
             <form id="loginForm" class="space-y-6">
                 <!-- Username -->
                 <div>
-                    <label for="username" class="block text-sm font-medium text-gray-700 mb-2">
+                    <label for="username" class="field-label">
                         Username
                     </label>
                     <div class="relative">
-                        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                        <div class="field-icon">
                             <i data-lucide="user" class="w-5 h-5 text-gray-400"></i>
                         </div>
                         <input
@@ -62,7 +62,7 @@ async def admin_login_page(request: Request) -> HTMLResponse:
                             id="username"
                             required
                             autofocus
-                            class="block w-full pl-10 pr-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
+                            class="field-input field-lg field-with-icon"
                             placeholder="Enter your username"
                         >
                     </div>
@@ -70,18 +70,18 @@ async def admin_login_page(request: Request) -> HTMLResponse:
 
                 <!-- Password -->
                 <div>
-                    <label for="password" class="block text-sm font-medium text-gray-700 mb-2">
+                    <label for="password" class="field-label">
                         Password
                     </label>
                     <div class="relative">
-                        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                        <div class="field-icon">
                             <i data-lucide="lock" class="w-5 h-5 text-gray-400"></i>
                         </div>
                         <input
                             type="password"
                             id="password"
                             required
-                            class="block w-full pl-10 pr-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
+                            class="field-input field-lg field-with-icon"
                             placeholder="Enter your password"
                         >
                     </div>
@@ -90,14 +90,14 @@ async def admin_login_page(request: Request) -> HTMLResponse:
                 <!-- Submit Button -->
                 <button
                     type="submit"
-                    class="w-full bg-gradient-to-r from-blue-600 to-cyan-600 text-white py-3 px-4 rounded-lg font-semibold hover:from-blue-700 hover:to-cyan-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-all shadow-lg hover:shadow-xl flex items-center justify-center gap-2"
+                    class="btn btn-primary btn-lg"
                 >
                     <i data-lucide="log-in" class="w-5 h-5"></i>
                     Login
                 </button>
 
                 <!-- Error Message -->
-                <div id="errorMessage" class="hidden bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg flex items-start gap-2">
+                <div id="errorMessage" class="form-error hidden flex items-start gap-2">
                     <i data-lucide="alert-circle" class="w-5 h-5 mt-0.5 flex-shrink-0"></i>
                     <span id="errorText"></span>
                 </div>

@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   this release can be revoked too, but their current access token works until it
   expires.
 
+### Changed
+
+- One look across the admin panel, the user portal and the sign-in pages: buttons,
+  cards, fields, tables, badges and dialogs are defined once in `static/input.css`
+  (dialogs and the MCP server form as shared template macros) instead of being
+  copied into each page. The add and edit server dialogs share one form.
+
+
 ## [1.5.4] - 2026-12-14
 
 ### Security

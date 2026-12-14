@@ -4,9 +4,9 @@
 
 {% block content %}
 <!-- Header -->
-<div class="flex items-center justify-between mb-8">
+<div class="page-header">
     <div>
-        <h1 class="text-3xl font-bold text-gray-900 flex items-center gap-3">
+        <h1 class="page-title">
             <i data-lucide="shield-alert" class="w-8 h-8 text-red-600"></i>
             Security Events
         </h1>
@@ -14,7 +14,7 @@
     </div>
     <button 
         onclick="loadEvents()"
-        class="px-4 py-2 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white rounded-lg shadow-sm transition-colors flex items-center gap-2"
+        class="btn btn-primary"
     >
         <i data-lucide="refresh-cw" class="w-4 h-4"></i>
         Refresh
@@ -22,14 +22,14 @@
 </div>
 
 <!-- Filters -->
-<div class="bg-white rounded-xl shadow-sm p-6 mb-6">
+<div class="card p-6 mb-6">
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">Severity</label>
+            <label class="field-label">Severity</label>
             <select 
                 id="severityFilter" 
                 onchange="loadEvents(); savePreferences()"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                class="field-input"
             >
                 <option value="">All Severities</option>
                 <option value="critical">Critical</option>
@@ -39,11 +39,11 @@
             </select>
         </div>
         <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">Event Type</label>
+            <label class="field-label">Event Type</label>
             <select 
                 id="eventTypeFilter" 
                 onchange="loadEvents(); savePreferences()"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                class="field-input"
             >
                 <option value="">All Events</option>
                 <option value="unauthorized_access">Unauthorized Access</option>
@@ -53,11 +53,11 @@
             </select>
         </div>
         <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">Limit</label>
+            <label class="field-label">Limit</label>
             <select 
                 id="limitFilter" 
                 onchange="loadEvents(); savePreferences()"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                class="field-input"
             >
                 <option value="25">Last 25</option>
                 <option value="50">Last 50</option>
@@ -69,7 +69,7 @@
     <div class="mt-4 flex justify-end">
         <button 
             onclick="savePreferences()"
-            class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg shadow-sm transition-colors flex items-center gap-2"
+            class="btn btn-secondary"
         >
             <i data-lucide="save" class="w-4 h-4"></i>
             Save Preferences
@@ -78,14 +78,14 @@
 </div>
 
 <!-- Events Container -->
-<div class="bg-white rounded-xl shadow-sm overflow-hidden">
-    <div class="bg-gradient-to-r from-red-600 to-orange-600 px-6 py-4 flex items-center gap-2 text-white">
+<div class="card">
+    <div class="card-header">
         <i data-lucide="shield-alert" class="w-5 h-5"></i>
         <h2 class="text-lg font-semibold">Recent Security Events</h2>
     </div>
     <div class="p-6" id="eventsContainer">
         <div class="text-center py-8">
-            <div class="inline-block animate-spin rounded-full h-8 w-8 border-4 border-blue-500 border-t-transparent"></div>
+            <div class="spinner"></div>
             <p class="text-gray-500 mt-2">Loading security events...</p>
         </div>
     </div>
@@ -178,7 +178,7 @@
                                 <div class="flex items-center gap-2 mb-2">
                                     ${severityBadge}
                                     ${statusBadge}
-                                    <span class="px-2 py-1 rounded text-xs font-semibold bg-gray-200 text-gray-700">${event.event_type}</span>
+                                    <span class="badge badge-neutral">${event.event_type}</span>
                                     <i data-lucide="${icon}" class="w-5 h-5 ${iconColor}"></i>
                                 </div>
                                 <div class="text-sm text-gray-600 space-y-1">
@@ -221,7 +221,7 @@
             console.error('Failed to load security events:', error);
             document.getElementById('eventsContainer').innerHTML = `
                 <div class="text-center py-8 text-red-600">
-                    <i data-lucide="alert-circle" class="w-12 h-12 mx-auto mb-2"></i>
+                    <i data-lucide="alert-circle" class="empty-icon"></i>
                     <p>Failed to load security events</p>
                 </div>
             `;
@@ -231,12 +231,12 @@
 
     function getSeverityBadge(severity) {
         const badges = {
-            'critical': '<span class="px-2 py-1 rounded text-xs font-bold bg-red-600 text-white">🔴 CRITICAL</span>',
-            'high': '<span class="px-2 py-1 rounded text-xs font-bold bg-orange-600 text-white">🟠 HIGH</span>',
-            'medium': '<span class="px-2 py-1 rounded text-xs font-bold bg-yellow-600 text-white">🟡 MEDIUM</span>',
-            'low': '<span class="px-2 py-1 rounded text-xs font-bold bg-green-600 text-white">🟢 LOW</span>'
+            'critical': '<span class="badge badge-danger">🔴 CRITICAL</span>',
+            'high': '<span class="badge badge-caution">🟠 HIGH</span>',
+            'medium': '<span class="badge badge-warning">🟡 MEDIUM</span>',
+            'low': '<span class="badge badge-success">🟢 LOW</span>'
         };
-        return badges[severity] || '<span class="px-2 py-1 rounded text-xs font-bold bg-gray-600 text-white">UNKNOWN</span>';
+        return badges[severity] || '<span class="badge badge-neutral">UNKNOWN</span>';
     }
 
     function getSeverityColor(severity) {
@@ -286,12 +286,12 @@
         const deniedEvents = ['failed_login'];
         
         if (blockedEvents.includes(eventType)) {
-            return '<span class="px-2 py-1 rounded text-xs font-bold bg-red-100 text-red-700">🚫 BLOCKED</span>';
+            return '<span class="badge badge-danger">🚫 BLOCKED</span>';
         }
         if (deniedEvents.includes(eventType)) {
-            return '<span class="px-2 py-1 rounded text-xs font-bold bg-orange-100 text-orange-700">⛔ DENIED</span>';
+            return '<span class="badge badge-caution">⛔ DENIED</span>';
         }
-        return '<span class="px-2 py-1 rounded text-xs font-bold bg-yellow-100 text-yellow-700">⚠️ WARNING</span>';
+        return '<span class="badge badge-warning">⚠️ WARNING</span>';
     }
 
     function getSeverityIcon(severity) {

@@ -5,9 +5,9 @@
 {% block content %}
 <div x-data="tokenManager()" @click="handleAction($event)">
     <!-- Header -->
-    <div class="flex items-center justify-between mb-8">
+    <div class="page-header">
         <div>
-            <h1 class="text-3xl font-bold text-gray-900 flex items-center gap-3">
+            <h1 class="page-title">
                 <i data-lucide="key" class="w-8 h-8 text-blue-600"></i>
                 Backend Token Management
             </h1>
@@ -16,7 +16,7 @@
     </div>
 
     <!-- Info Alert -->
-    <div class="bg-blue-50 border-l-4 border-blue-500 rounded-lg p-4 mb-6">
+    <div class="info-box mb-6">
         <div class="flex items-start gap-3">
             <i data-lucide="info" class="w-5 h-5 text-blue-600 mt-0.5"></i>
             <div>
@@ -29,32 +29,32 @@
     <!-- Token Status Cards -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8" id="tokenStatusCards">
         <div class="col-span-full flex justify-center py-8">
-            <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+            <div class="spinner"></div>
         </div>
     </div>
 
     <!-- Audit Log -->
-    <div class="bg-white rounded-xl shadow-sm overflow-hidden">
-        <div class="bg-gradient-to-r from-blue-600 to-cyan-600 px-6 py-4 flex items-center gap-2 text-white">
+    <div class="card">
+        <div class="card-header">
             <i data-lucide="clock" class="w-5 h-5"></i>
             <h2 class="text-lg font-semibold">Token Refresh Audit Log</h2>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200">
-                <thead class="bg-gray-50">
+            <table class="data-table">
+                <thead>
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Timestamp</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Server</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Event Type</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Triggered By</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Status</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Old Expiry</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">New Expiry</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Error</th>
+                        <th>Timestamp</th>
+                        <th>Server</th>
+                        <th>Event Type</th>
+                        <th>Triggered By</th>
+                        <th>Status</th>
+                        <th>Old Expiry</th>
+                        <th>New Expiry</th>
+                        <th>Error</th>
                     </tr>
                 </thead>
                 <tbody class="bg-white divide-y divide-gray-200" id="auditLogBody">
-                    <tr><td colspan="8" class="px-6 py-4 text-center text-gray-500">Loading...</td></tr>
+                    <tr><td colspan="8" class="table-empty">Loading...</td></tr>
                 </tbody>
             </table>
         </div>
@@ -120,11 +120,11 @@
                 container.innerHTML = this.tokenStatuses.map(server => {
                     const statusInfo = this.getStatusInfo(server);
                     return `
-                        <div class="bg-white rounded-xl shadow-sm border-l-4 ${statusInfo.borderClass} overflow-hidden hover:shadow-md transition-shadow">
+                        <div class="card border-l-4 hover:shadow-md transition-shadow ${statusInfo.borderClass}">
                             <div class="p-6">
                                 <div class="flex items-center justify-between mb-4">
                                     <h3 class="font-bold text-gray-900">${esc(server.server_name)}</h3>
-                                    <span class="px-2 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-700">${esc(server.auth_type)}</span>
+                                    <span class="badge badge-neutral">${esc(server.auth_type)}</span>
                                 </div>
 
                                 <div class="space-y-3 text-sm">
@@ -156,7 +156,7 @@
 
                                     <div class="flex items-center justify-between">
                                         <span class="text-gray-600">Auto-refresh:</span>
-                                        <span class="px-2 py-1 text-xs font-semibold rounded-full ${server.can_auto_refresh ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}">
+                                        <span class="badge ${server.can_auto_refresh ? 'badge-success' : 'badge-warning'}">
                                             ${server.can_auto_refresh ? 'Enabled' : 'Disabled'}
                                         </span>
                                     </div>
@@ -166,7 +166,7 @@
                                     <button
                                         data-action="refresh" data-id="${server.server_id}"
                                         id="refreshBtn${server.server_id}"
-                                        class="w-full mt-4 px-4 py-2 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white rounded-lg transition-colors flex items-center justify-center gap-2">
+                                        class="btn btn-primary w-full mt-4">
                                         <i data-lucide="rotate-cw" class="w-4 h-4"></i>
                                         Refresh Now
                                     </button>
@@ -234,7 +234,7 @@
                 const tbody = document.getElementById('auditLogBody');
 
                 if (this.auditLogs.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="8" class="px-6 py-4 text-center text-gray-500">No audit logs yet</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="8" class="table-empty">No audit logs yet</td></tr>';
                     return;
                 }
 
@@ -242,22 +242,22 @@
                     const bgClass = log.success ? 'bg-green-50' : 'bg-red-50';
                     return `
                         <tr class="${bgClass} hover:bg-opacity-75 transition-colors">
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${this.formatDateTime(log.timestamp)}</td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${esc(log.server_name)}</td>
-                            <td class="px-6 py-4 whitespace-nowrap">
-                                <span class="px-2 py-1 text-xs font-semibold rounded-full bg-cyan-100 text-cyan-800">${esc(log.event_type)}</span>
+                            <td class="whitespace-nowrap text-gray-900">${this.formatDateTime(log.timestamp)}</td>
+                            <td class="whitespace-nowrap text-gray-900">${esc(log.server_name)}</td>
+                            <td class="whitespace-nowrap">
+                                <span class="badge badge-info">${esc(log.event_type)}</span>
                             </td>
-                            <td class="px-6 py-4 whitespace-nowrap">
-                                <span class="px-2 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-800">${esc(log.triggered_by)}</span>
+                            <td class="whitespace-nowrap">
+                                <span class="badge badge-neutral">${esc(log.triggered_by)}</span>
                             </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm">
+                            <td class="whitespace-nowrap">
                                 ${log.success
                                     ? '<span class="text-green-600 flex items-center gap-1"><i data-lucide="check-circle" class="w-4 h-4"></i> Success</span>'
                                     : '<span class="text-red-600 flex items-center gap-1"><i data-lucide="x-circle" class="w-4 h-4"></i> Failed</span>'}
                             </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${log.old_expires_at ? this.formatDateTime(log.old_expires_at) : '-'}</td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${log.new_expires_at ? this.formatDateTime(log.new_expires_at) : '-'}</td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-red-600">${esc(log.error_message) || '-'}</td>
+                            <td class="whitespace-nowrap">${log.old_expires_at ? this.formatDateTime(log.old_expires_at) : '-'}</td>
+                            <td class="whitespace-nowrap">${log.new_expires_at ? this.formatDateTime(log.new_expires_at) : '-'}</td>
+                            <td class="whitespace-nowrap text-red-600">${esc(log.error_message) || '-'}</td>
                         </tr>
                     `;
                 }).join('');

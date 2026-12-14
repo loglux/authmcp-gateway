@@ -45,9 +45,9 @@ async def setup_page(request: Request) -> Response:
     <link rel="stylesheet" href="/static/tailwind.css">
     <script src="/static/lucide.min.js"></script>
 </head>
-<body class="h-full bg-gradient-to-br from-blue-600 via-cyan-600 to-cyan-700">
+<body class="auth-page">
     <div class="min-h-full flex items-center justify-center px-4 py-12">
-        <div class="max-w-md w-full bg-white rounded-2xl shadow-2xl overflow-hidden">
+        <div class="auth-card overflow-hidden">
             <!-- Header -->
             <div class="bg-gradient-to-r from-blue-600 to-cyan-600 text-white px-8 py-6 text-center">
                 <div class="flex justify-center mb-3">
@@ -62,7 +62,7 @@ async def setup_page(request: Request) -> Response:
             <!-- Body -->
             <div class="p-8">
                 <!-- Error Alert -->
-                <div id="errorAlert" class="hidden bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg mb-4 flex items-start gap-2 text-sm" role="alert">
+                <div id="errorAlert" class="form-error hidden mb-4 flex items-start gap-2" role="alert">
                     <i data-lucide="alert-circle" class="w-5 h-5 mt-0.5 flex-shrink-0"></i>
                     <span id="errorMessage"></span>
                 </div>
@@ -70,25 +70,25 @@ async def setup_page(request: Request) -> Response:
                 <form id="setupForm" class="space-y-5">
                     <!-- Username -->
                     <div>
-                        <label for="username" class="block text-sm font-medium text-gray-700 mb-1">Username</label>
+                        <label for="username" class="field-label">Username</label>
                         <input type="text" id="username" required
                                pattern="[a-zA-Z0-9_-]+" minlength="3" maxlength="50"
                                placeholder="admin"
-                               class="block w-full px-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors">
+                               class="field-input field-lg">
                         <p class="text-xs text-gray-500 mt-1">3-50 characters, alphanumeric, _ or -</p>
                     </div>
 
                     <!-- Email -->
                     <div>
-                        <label for="email" class="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                        <label for="email" class="field-label">Email</label>
                         <input type="email" id="email" required
                                placeholder="admin@example.com"
-                               class="block w-full px-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors">
+                               class="field-input field-lg">
                     </div>
 
                     <!-- Password -->
                     <div>
-                        <label for="password" class="block text-sm font-medium text-gray-700 mb-1">Password</label>
+                        <label for="password" class="field-label">Password</label>
                         <ul class="text-xs text-gray-500 space-y-0.5 mb-2 ml-1">
                             <li>At least 8 characters</li>
                             <li>Contains uppercase letter</li>
@@ -98,29 +98,29 @@ async def setup_page(request: Request) -> Response:
                         </ul>
                         <input type="password" id="password" required
                                minlength="8" placeholder="••••••••"
-                               class="block w-full px-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors">
+                               class="field-input field-lg">
                     </div>
 
                     <!-- Confirm Password -->
                     <div>
-                        <label for="confirmPassword" class="block text-sm font-medium text-gray-700 mb-1">Confirm Password</label>
+                        <label for="confirmPassword" class="field-label">Confirm Password</label>
                         <input type="password" id="confirmPassword" required
                                minlength="8" placeholder="••••••••"
-                               class="block w-full px-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors">
+                               class="field-input field-lg">
                         <p id="passwordMatch" class="hidden text-xs mt-1"></p>
                     </div>
 
                     <!-- Full Name -->
                     <div>
-                        <label for="fullName" class="block text-sm font-medium text-gray-700 mb-1">Full Name <span class="text-gray-400">(optional)</span></label>
+                        <label for="fullName" class="field-label">Full Name <span class="text-gray-400">(optional)</span></label>
                         <input type="text" id="fullName"
                                placeholder="Administrator"
-                               class="block w-full px-3 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors">
+                               class="field-input field-lg">
                     </div>
 
                     <!-- Submit -->
                     <button type="submit" id="submitBtn"
-                            class="w-full bg-gradient-to-r from-blue-600 to-cyan-600 text-white py-3 px-4 rounded-lg font-semibold hover:from-blue-700 hover:to-cyan-700 transition-all shadow-lg hover:shadow-xl flex items-center justify-center gap-2">
+                            class="btn btn-primary btn-lg">
                         <i data-lucide="check-circle" class="w-5 h-5"></i>
                         Create Administrator Account
                     </button>
