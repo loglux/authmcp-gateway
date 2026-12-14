@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from authmcp_gateway.auth import refresh_tokens
 from authmcp_gateway.auth.user_store import (
     blacklist_token,
     create_user,
@@ -17,8 +18,6 @@ from authmcp_gateway.auth.user_store import (
     is_token_blacklisted,
     log_auth_event,
     make_user_superuser,
-    revoke_refresh_token,
-    save_refresh_token,
     update_user_status,
     upsert_user_access_token,
     verify_refresh_token,
@@ -127,7 +126,7 @@ def test_save_and_verify_refresh_token(initialized_db):
     uid = create_user(initialized_db, "alice", "alice@test.com", "hash1")
     token_hash = hash_token("my-refresh-token")
     expires = datetime.now(timezone.utc) + timedelta(days=7)
-    save_refresh_token(initialized_db, uid, token_hash, expires)
+    refresh_tokens.save(initialized_db, uid, token_hash, expires)
 
     result = verify_refresh_token(initialized_db, token_hash)
     assert result == uid
@@ -138,9 +137,9 @@ def test_revoke_refresh_token(initialized_db):
     uid = create_user(initialized_db, "alice", "alice@test.com", "hash1")
     token_hash = hash_token("my-refresh-token")
     expires = datetime.now(timezone.utc) + timedelta(days=7)
-    save_refresh_token(initialized_db, uid, token_hash, expires)
+    refresh_tokens.save(initialized_db, uid, token_hash, expires)
 
-    revoke_refresh_token(initialized_db, token_hash)
+    refresh_tokens.revoke_family(initialized_db, token_hash)
     assert verify_refresh_token(initialized_db, token_hash) is None
 
 
