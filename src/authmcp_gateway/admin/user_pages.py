@@ -2,7 +2,7 @@
 
 import logging
 import sqlite3
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple, Union
 
 import jwt
 from starlette.requests import Request
@@ -32,6 +32,60 @@ def _is_https_request(request: Request) -> bool:
     if host in {"localhost", "127.0.0.1", "::1"}:
         return False
     return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+
+
+def _set_user_cookie(response: Response, request: Request, token: str) -> None:
+    """Give the browser the access token of the account page."""
+    response.set_cookie(
+        "user_token",
+        token,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        max_age=get_config(request).jwt.access_token_expire_minutes * 60,
+    )
+
+
+def _signed_in_user(request: Request) -> Union[Tuple[int, str, str], JSONResponse]:
+    """Who the account page is talking to.
+
+    Returns:
+        ``(user_id, username, token)``, or the refusal the caller must return.
+    """
+    from authmcp_gateway.auth.user_store import get_user_by_id
+
+    _config = get_config(request)
+    token = request.cookies.get("user_token")
+    if not token:
+        return JSONResponse({"detail": "Not authenticated"}, status_code=401)
+    payload, error = _verify_user_token_or_401(token, _config)
+    if payload is None:
+        assert error is not None  # _verify_user_token_or_401 gives one of the two
+        return error
+    user_id = int(payload["sub"])
+    username = payload.get("username") or ""
+    if not username:
+        user = get_user_by_id(_config.auth.sqlite_path, user_id)
+        username = user["username"] if user else ""
+    return user_id, username, token
+
+
+def _current_token(request: Request, user_id: int, username: str, token: Optional[str]):
+    """The user's current access token and its expiry, issued anew if needed."""
+    from authmcp_gateway.auth.token_service import get_or_create_token
+    from authmcp_gateway.auth.user_store import USER
+
+    _config = get_config(request)
+    return get_or_create_token(
+        _config.auth.sqlite_path,
+        USER,
+        user_id,
+        username,
+        False,
+        _config.jwt,
+        _config.jwt.access_token_expire_minutes,
+        current_token=token,
+    )
 
 
 def _verify_user_token_or_401(
@@ -116,8 +170,7 @@ async def user_login_page(request: Request) -> HTMLResponse:
 
 async def user_login_api(request: Request) -> JSONResponse:
     """Login for non-admin users and set user_token cookie."""
-    from authmcp_gateway.auth.token_service import get_or_create_token
-    from authmcp_gateway.auth.user_store import USER, update_last_login
+    from authmcp_gateway.auth.user_store import update_last_login
 
     _config = get_config(request)
     body = await request.json()
@@ -148,27 +201,12 @@ async def user_login_api(request: Request) -> JSONResponse:
 
     update_last_login(_config.auth.sqlite_path, user["id"])
 
-    access_token, _ = get_or_create_token(
-        _config.auth.sqlite_path,
-        USER,
-        user["id"],
-        user["username"],
-        False,
-        _config.jwt,
-        _config.jwt.access_token_expire_minutes,
-        current_token=request.cookies.get("user_token"),
+    access_token, _ = _current_token(
+        request, user["id"], user["username"], request.cookies.get("user_token")
     )
 
     response = JSONResponse({"success": True})
-    is_https = _is_https_request(request)
-    response.set_cookie(
-        "user_token",
-        access_token,
-        httponly=True,
-        samesite="lax",
-        secure=is_https,
-        max_age=_config.jwt.access_token_expire_minutes * 60,
-    )
+    _set_user_cookie(response, request, access_token)
     return response
 
 
@@ -181,49 +219,12 @@ async def user_logout(request: Request) -> Response:
 
 async def user_account_token(request: Request) -> JSONResponse:
     """Return access token for authenticated non-admin user."""
-    from authmcp_gateway.auth.token_service import get_or_create_token
-    from authmcp_gateway.auth.user_store import USER, get_user_by_id
-
-    _config = get_config(request)
-    token = request.cookies.get("user_token")
-    if not token:
-        return JSONResponse({"detail": "Not authenticated"}, status_code=401)
-
-    payload, error = _verify_user_token_or_401(token, _config)
-    if error:
-        return error
-    assert payload is not None  # _verify_user_token_or_401 invariant
-
-    sub = payload.get("sub")
-    if not sub:
-        return JSONResponse({"detail": "Invalid token: missing sub"}, status_code=401)
-    user_id = int(sub)
-    username = payload.get("username") or ""
-    if not username:
-        user = get_user_by_id(_config.auth.sqlite_path, user_id)
-        username = user["username"] if user else ""
-
-    access_token, _ = get_or_create_token(
-        _config.auth.sqlite_path,
-        USER,
-        user_id,
-        username,
-        False,
-        _config.jwt,
-        _config.jwt.access_token_expire_minutes,
-        current_token=token,
-    )
-
+    who = _signed_in_user(request)
+    if isinstance(who, JSONResponse):
+        return who
+    access_token, _ = _current_token(request, *who)
     response = JSONResponse({"access_token": access_token})
-    is_https = _is_https_request(request)
-    response.set_cookie(
-        "user_token",
-        access_token,
-        httponly=True,
-        samesite="lax",
-        secure=is_https,
-        max_age=_config.jwt.access_token_expire_minutes * 60,
-    )
+    _set_user_cookie(response, request, access_token)
     return response
 
 
@@ -232,21 +233,11 @@ async def user_account_rotate_token(request: Request) -> JSONResponse:
     from authmcp_gateway.auth.token_service import rotate_token
     from authmcp_gateway.auth.user_store import USER
 
+    who = _signed_in_user(request)
+    if isinstance(who, JSONResponse):
+        return who
+    user_id, username, token = who
     _config = get_config(request)
-    token = request.cookies.get("user_token")
-    if not token:
-        return JSONResponse({"detail": "Not authenticated"}, status_code=401)
-
-    payload, error = _verify_user_token_or_401(token, _config)
-    if error:
-        return error
-    assert payload is not None  # _verify_user_token_or_401 invariant
-
-    sub = payload.get("sub")
-    if not sub:
-        return JSONResponse({"detail": "Invalid token: missing sub"}, status_code=401)
-    user_id = int(sub)
-    username = payload.get("username") or ""
     new_token, _ = rotate_token(
         _config.auth.sqlite_path,
         USER,
@@ -257,17 +248,8 @@ async def user_account_rotate_token(request: Request) -> JSONResponse:
         _config.jwt.access_token_expire_minutes,
         current_token=token,
     )
-
     response = JSONResponse({"access_token": new_token})
-    is_https = _is_https_request(request)
-    response.set_cookie(
-        "user_token",
-        new_token,
-        httponly=True,
-        samesite="lax",
-        secure=is_https,
-        max_age=_config.jwt.access_token_expire_minutes * 60,
-    )
+    _set_user_cookie(response, request, new_token)
     return response
 
 
@@ -275,39 +257,14 @@ async def user_account_info(request: Request) -> JSONResponse:
     """Return user info, token expiry, and accessible MCP servers."""
     from datetime import datetime, timezone
 
-    from authmcp_gateway.auth.token_service import get_or_create_token
-    from authmcp_gateway.auth.user_store import USER, get_user_by_id
     from authmcp_gateway.mcp.store import list_mcp_servers
 
+    who = _signed_in_user(request)
+    if isinstance(who, JSONResponse):
+        return who
+    user_id, username, _ = who
     _config = get_config(request)
-    token = request.cookies.get("user_token")
-    if not token:
-        return JSONResponse({"detail": "Not authenticated"}, status_code=401)
-
-    payload, error = _verify_user_token_or_401(token, _config)
-    if error:
-        return error
-    assert payload is not None  # _verify_user_token_or_401 invariant
-
-    sub = payload.get("sub")
-    if not sub:
-        return JSONResponse({"detail": "Invalid token: missing sub"}, status_code=401)
-    user_id = int(sub)
-    username = payload.get("username") or ""
-    if not username:
-        user = get_user_by_id(_config.auth.sqlite_path, user_id)
-        username = user["username"] if user else ""
-
-    access_token, exp_dt = get_or_create_token(
-        _config.auth.sqlite_path,
-        USER,
-        user_id,
-        username,
-        False,
-        _config.jwt,
-        _config.jwt.access_token_expire_minutes,
-        current_token=token,
-    )
+    access_token, exp_dt = _current_token(request, *who)
 
     expires_at = None
     expires_in_seconds = None
@@ -347,13 +304,5 @@ async def user_account_info(request: Request) -> JSONResponse:
             "gateway_endpoint": f"{public_base}/mcp" if public_base else "/mcp",
         }
     )
-    is_https = _is_https_request(request)
-    response.set_cookie(
-        "user_token",
-        access_token,
-        httponly=True,
-        samesite="lax",
-        secure=is_https,
-        max_age=_config.jwt.access_token_expire_minutes * 60,
-    )
+    _set_user_cookie(response, request, access_token)
     return response
