@@ -18,6 +18,7 @@ import pytest
 from authmcp_gateway import middleware as mw
 from authmcp_gateway.auth.user_store import create_user
 from authmcp_gateway.config import JWTConfig
+from authmcp_gateway.mcp.store import init_mcp_database
 
 # ---------------------------------------------------------------------------
 # ASGI test harness
@@ -123,6 +124,8 @@ def jwt_cfg() -> JWTConfig:
 def auth_middleware(initialized_db, jwt_cfg):
     """Build McpAuthMiddleware around a recording inner app, with the
     middleware globals reset to a known state."""
+    # The application always has both sets of tables
+    init_mcp_database(initialized_db)
     # Tokens in these tests carry sub=1: the user they act for must exist
     create_user(initialized_db, "alice", "alice@example.com", "unused-password-hash")
     inner = _RecordingApp()
