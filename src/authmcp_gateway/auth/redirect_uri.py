@@ -1,17 +1,14 @@
 """Redirect URI policy for OAuth clients.
 
-MCP authorization spec / OAuth 2.1 §1.5: a redirect URI must be an HTTPS URL
-or an ``http`` URL on a loopback host. RFC 8252 §7.1 additionally allows
-private-use URI schemes for native apps (``cursor://…``), so those pass.
+MCP authorization spec: a redirect URI must be an HTTPS URL or an ``http``
+URL on a loopback host. Native apps listen on loopback; an app-specific scheme
+of their own is not accepted.
 """
 
 from typing import Iterable, Optional
 from urllib.parse import urlparse
 
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
-
-# Schemes a browser must never be redirected to with an authorization code.
-FORBIDDEN_SCHEMES = frozenset({"javascript", "data", "file", "vbscript", "about", "blob"})
 
 
 def redirect_uri_problem(uri: object) -> Optional[str]:
@@ -25,9 +22,9 @@ def redirect_uri_problem(uri: object) -> Optional[str]:
         return f"redirect_uri missing scheme: {uri}"
     if parsed.fragment:
         return f"redirect_uri must not contain fragment: {uri}"
-    if scheme in FORBIDDEN_SCHEMES:
-        return f"redirect_uri scheme '{scheme}' is not allowed: {uri}"
-    if scheme in ("http", "https") and not parsed.hostname:
+    if scheme not in ("http", "https"):
+        return f"redirect_uri must use https, or http on localhost: {uri}"
+    if not parsed.hostname:
         return f"redirect_uri must include host: {uri}"
     if scheme == "http" and parsed.hostname not in LOOPBACK_HOSTS:
         return f"redirect_uri must use https (http is only allowed for localhost): {uri}"

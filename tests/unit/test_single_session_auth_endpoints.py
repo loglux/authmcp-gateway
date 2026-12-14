@@ -343,14 +343,14 @@ def test_dcr_register_rejects_javascript_redirect_uri(db_path):
         assert response.status_code == 400
 
 
-def test_dcr_register_accepts_https_and_native_app_scheme(db_path):
+def test_dcr_register_accepts_https_and_loopback(db_path):
     with _create_test_client(db_path, allow_dcr=True) as client:
         response = client.post(
             "/oauth/register",
             json={
                 "redirect_uris": [
                     "https://app.example.com/callback",
-                    "cursor://anysphere.cursor-retrieval/oauth/callback",
+                    "http://localhost:8787/callback",
                 ],
                 "token_endpoint_auth_method": "none",
                 "client_name": "Native",

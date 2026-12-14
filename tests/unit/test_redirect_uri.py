@@ -1,4 +1,4 @@
-"""Redirect URI policy (MCP authorization spec, OAuth 2.1 §1.5, RFC 8252)."""
+"""Redirect URI policy (MCP authorization spec, OAuth 2.1 §1.5)."""
 
 import pytest
 
@@ -13,8 +13,6 @@ from authmcp_gateway.auth.redirect_uri import redirect_uri_problem
         "http://localhost:3000/callback",
         "http://127.0.0.1:8080/cb",
         "http://[::1]:9000/cb",
-        "cursor://anysphere.cursor-retrieval/oauth/callback",
-        "com.example.app:/oauth2redirect",
     ],
 )
 def test_acceptable_redirect_uris(uri):
@@ -35,6 +33,8 @@ def test_acceptable_redirect_uris(uri):
         "",
         "   ",
         "no-scheme/path",
+        "cursor://anysphere.cursor-retrieval/oauth/callback",
+        "com.example.app:/oauth2redirect",
     ],
 )
 def test_rejected_redirect_uris(uri):
