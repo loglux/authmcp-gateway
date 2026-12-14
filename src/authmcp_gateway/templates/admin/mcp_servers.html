@@ -118,6 +118,31 @@
                                     <span x-text="authType === 'bearer' ? 'JWT or API token' : 'Username:Password (base64 encoded)'"></span>
                                 </p>
                             </div>
+                            <details x-show="authType === 'bearer'" id="serverRenewal" class="rounded-lg border-2 border-gray-200 p-3">
+                                <summary class="text-sm font-bold text-gray-800 cursor-pointer">Token renewal (optional)</summary>
+                                <div class="space-y-3 mt-3">
+                                    <p class="text-xs text-gray-600 flex items-start gap-1.5 leading-relaxed">
+                                        <i data-lucide="info" class="w-3.5 h-3.5 mt-0.5 flex-shrink-0"></i>
+                                        <span>For a server whose access token expires: the gateway renews it with a refresh token. Leave empty otherwise.</span>
+                                    </p>
+                                    <div>
+                                        <label class="block text-sm sm:text-sm font-bold text-gray-800 mb-2" for="serverRefreshToken">Refresh Token</label>
+                                        <input type="password" id="serverRefreshToken" autocomplete="off" class="w-full px-3 sm:px-4 py-3 sm:py-2.5 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all font-mono text-sm">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm sm:text-sm font-bold text-gray-800 mb-2" for="serverRefreshEndpoint">Token Endpoint</label>
+                                        <input type="text" id="serverRefreshEndpoint" placeholder="/oauth/token or https://auth.example.com/token" class="w-full px-3 sm:px-4 py-3 sm:py-2.5 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all font-mono text-sm">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm sm:text-sm font-bold text-gray-800 mb-2" for="serverClientId">Client ID</label>
+                                        <input type="text" id="serverClientId" autocomplete="off" class="w-full px-3 sm:px-4 py-3 sm:py-2.5 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all font-mono text-sm">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm sm:text-sm font-bold text-gray-800 mb-2" for="serverClientSecret">Client Secret</label>
+                                        <input type="password" id="serverClientSecret" autocomplete="new-password" placeholder="Only for confidential clients" class="w-full px-3 sm:px-4 py-3 sm:py-2.5 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all font-mono text-sm">
+                                    </div>
+                                </div>
+                            </details>
                             <div>
                                 <label class="block text-sm sm:text-sm font-bold text-gray-800 mb-2">Request Timeout (seconds)</label>
                                 <input type="number" id="serverTimeout" min="1" max="600" placeholder="{{ default_timeout }}"
@@ -224,6 +249,35 @@
                                     <span>Leave empty to keep existing token</span>
                                 </p>
                             </div>
+                            <details x-show="editAuthType === 'bearer'" id="editServerRenewal" class="rounded-lg border-2 border-gray-200 p-3">
+                                <summary class="text-sm font-bold text-gray-800 cursor-pointer">Token renewal (optional)</summary>
+                                <div class="space-y-3 mt-3">
+                                    <p class="text-xs text-gray-600 flex items-start gap-1.5 leading-relaxed">
+                                        <i data-lucide="info" class="w-3.5 h-3.5 mt-0.5 flex-shrink-0"></i>
+                                        <span>For a server whose access token expires: the gateway renews it with a refresh token. Leave empty otherwise.</span>
+                                    </p>
+                                    <div>
+                                        <label class="block text-sm sm:text-sm font-bold text-gray-800 mb-2" for="editServerRefreshToken">Refresh Token</label>
+                                        <input type="password" id="editServerRefreshToken" autocomplete="off" :placeholder="editRenewal ? 'Saved — leave empty to keep' : ''" class="w-full px-3 sm:px-4 py-3 sm:py-2.5 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-all font-mono text-sm">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm sm:text-sm font-bold text-gray-800 mb-2" for="editServerRefreshEndpoint">Token Endpoint</label>
+                                        <input type="text" id="editServerRefreshEndpoint" placeholder="/oauth/token or https://auth.example.com/token" class="w-full px-3 sm:px-4 py-3 sm:py-2.5 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-all font-mono text-sm">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm sm:text-sm font-bold text-gray-800 mb-2" for="editServerClientId">Client ID</label>
+                                        <input type="text" id="editServerClientId" autocomplete="off" class="w-full px-3 sm:px-4 py-3 sm:py-2.5 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-all font-mono text-sm">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm sm:text-sm font-bold text-gray-800 mb-2" for="editServerClientSecret">Client Secret</label>
+                                        <input type="password" id="editServerClientSecret" autocomplete="new-password" :placeholder="editSecret ? 'Saved — leave empty to keep' : 'Only for confidential clients'" class="w-full px-3 sm:px-4 py-3 sm:py-2.5 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-all font-mono text-sm">
+                                    </div>
+                                    <label class="flex items-center gap-3" x-show="editRenewal">
+                                        <input type="checkbox" id="editServerRemoveRenewal" class="w-5 h-5 text-orange-600 border-gray-400 rounded focus:ring-orange-500 flex-shrink-0">
+                                        <span class="text-sm font-bold text-gray-800">Stop renewing and forget the saved values</span>
+                                    </label>
+                                </div>
+                            </details>
                             <div>
                                 <label class="block text-sm sm:text-sm font-bold text-gray-800 mb-2">Request Timeout (seconds)</label>
                                 <input type="number" id="editServerTimeout" min="1" max="600" placeholder="{{ default_timeout }}"
@@ -270,11 +324,29 @@
             showEditModal: false,
             authType: 'none',
             editAuthType: 'none',
+            editRenewal: false,
+            editSecret: false,
             currentServers: [],
 
             init() {
                 document.getElementById('aggregatedEndpoint').textContent = window.location.origin + '/mcp';
                 this.loadServers();
+            },
+
+            renewalFields(prefix) {
+                const value = (name) => document.getElementById(prefix + name).value.trim();
+                return {
+                    refresh_token: value('RefreshToken'),
+                    refresh_endpoint: value('RefreshEndpoint'),
+                    oauth_client_id: value('ClientId'),
+                    oauth_client_secret: value('ClientSecret'),
+                };
+            },
+
+            reportRenewal(result) {
+                if (!result.renewal) return;
+                if (result.renewal.ok) showToast('Access token renewed', 'success');
+                else showToast('Saved, but the token could not be renewed: ' + result.renewal.error, 'error', 10000);
             },
 
             handleAction(event) {
@@ -524,6 +596,7 @@
                     enabled: document.getElementById('serverEnabled').checked,
                     timeout: timeoutVal ? parseInt(timeoutVal) : null
                 };
+                if (data.auth_type === 'bearer') Object.assign(data, this.renewalFields('server'));
 
                 try {
                     const response = await fetch('/admin/api/mcp-servers', {
@@ -533,6 +606,7 @@
                     });
 
                     if (response.ok) {
+                        this.reportRenewal(await response.json());
                         document.getElementById('addServerForm').reset();
                         this.authType = 'none';
                         this.showAddModal = false;
@@ -605,6 +679,16 @@
 
                 document.getElementById('editServerAuthToken').value = '';
 
+                this.editRenewal = !!server.has_refresh_token;
+                this.editSecret = !!server.has_client_secret;
+                document.getElementById('editServerRefreshToken').value = '';
+                document.getElementById('editServerClientSecret').value = '';
+                const endpoint = server.refresh_endpoint || '';
+                document.getElementById('editServerRefreshEndpoint').value = endpoint === '/oauth/token' ? '' : endpoint;
+                document.getElementById('editServerClientId').value = server.oauth_client_id || '';
+                document.getElementById('editServerRemoveRenewal').checked = false;
+                document.getElementById('editServerRenewal').open = this.editRenewal;
+
                 this.showEditModal = true;
                 setTimeout(() => lucide.createIcons(), 100);
             },
@@ -626,6 +710,10 @@
                 if (authToken) {
                     data.auth_token = authToken;
                 }
+                if (data.auth_type === 'bearer') {
+                    Object.assign(data, this.renewalFields('editServer'));
+                    data.remove_renewal = document.getElementById('editServerRemoveRenewal').checked;
+                }
 
                 try {
                     const response = await fetch(`/admin/api/mcp-servers/${serverId}`, {
@@ -635,6 +723,7 @@
                     });
 
                     if (response.ok) {
+                        this.reportRenewal(await response.json());
                         this.showEditModal = false;
                         await this.loadServers();
                     } else {

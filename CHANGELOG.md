@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-14
+
+### Added
+- The gateway renews a backend's access token with a refresh token. The server
+  form has a "Token renewal" section (refresh token, token endpoint, client ID
+  and secret); the token is fetched on save, before it expires and after a 401.
+  The request sends `resource` (RFC 8707) and authenticates the client.
+
+  The code for renewing existed, but nothing could store a refresh token, so it
+  never ran. That also means the address fix in 1.3.1 concerned only databases
+  edited by hand.
+
+### Security
+- The server list sent to the admin page no longer contains backend tokens.
+- The start of a renewed access token is no longer written to the debug log, and
+  stored secrets are masked in the "Updated MCP server" log line.
+
 ## [1.3.4] - 2026-12-14
 
 ### Changed

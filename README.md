@@ -253,6 +253,23 @@ curl -X POST http://localhost:9105/admin/api/mcp-servers \
   }'
 ```
 
+### Servers Whose Access Token Expires
+
+If a server issues short-lived access tokens together with a refresh token, the
+gateway can renew them itself. In the server's form choose **Bearer Token**, open
+**Token renewal (optional)** and fill in:
+
+| Field | Meaning |
+|-------|---------|
+| Refresh Token | The token the server's authorization server gave you |
+| Token Endpoint | A path on the server's host (default `/oauth/token`) or a full URL |
+| Client ID / Secret | The client the refresh token was issued to; leave empty if there is none |
+
+The access token is fetched when you save, renewed shortly before it expires and
+after a 401. Refresh tokens and client secrets are stored encrypted and are not
+sent back to the browser. The gateway does not run the sign-in itself: you
+obtain the first refresh token from the server's provider.
+
 ## 💡 Usage
 
 ### For End Users

@@ -1,5 +1,6 @@
 """Database operations for MCP servers."""
 
+import hashlib
 import logging
 import sqlite3
 from datetime import datetime, timezone
@@ -124,6 +125,14 @@ def init_mcp_database(db_path: str) -> None:
             logger.info("Added refresh_token_encrypted column to mcp_servers")
         except sqlite3.OperationalError:
             pass  # Column already exists
+
+        # The gateway's own OAuth client at a backend's authorization server
+        for column in ("oauth_client_id", "oauth_client_secret_encrypted"):
+            try:
+                cursor.execute(f"ALTER TABLE mcp_servers ADD COLUMN {column} TEXT")
+                logger.info("Added %s column to mcp_servers", column)
+            except sqlite3.OperationalError:
+                pass  # Column already exists
 
         # Add timeout column if missing (migration for existing DBs)
         try:
@@ -359,6 +368,8 @@ def update_mcp_server(db_path: str, server_id: int, **fields) -> bool:
         "token_expires_at",
         "token_last_refreshed",
         "refresh_endpoint",
+        "oauth_client_id",
+        "oauth_client_secret_encrypted",
         "timeout",
     }
 
@@ -389,7 +400,11 @@ def update_mcp_server(db_path: str, server_id: int, **fields) -> bool:
         conn.commit()
 
     if rows_affected > 0:
-        logger.info(f"Updated MCP server {server_id}: {fields}")
+        shown = {
+            key: ("***" if value and ("token" in key or "secret" in key) else value)
+            for key, value in fields.items()
+        }
+        logger.info(f"Updated MCP server {server_id}: {shown}")
         return True
 
     return False
@@ -744,12 +759,57 @@ def get_token_audit_logs(
     return [dict(row) for row in rows]
 
 
+def set_token_renewal(
+    db_path: str,
+    server_id: int,
+    refresh_token: Optional[str] = None,
+    refresh_endpoint: Optional[str] = None,
+    client_id: Optional[str] = None,
+    client_secret: Optional[str] = None,
+) -> None:
+    """Store what the gateway needs to renew a backend's access token.
+
+    ``None`` leaves a setting as it is. An empty ``client_id`` or
+    ``client_secret`` removes it. Secrets are stored encrypted.
+
+    Raises:
+        RuntimeError: If encryption is not initialized.
+    """
+    fields: Dict[str, Any] = {}
+    if refresh_token:
+        fields["refresh_token_encrypted"] = encrypt_token(refresh_token)
+        fields["refresh_token_hash"] = hashlib.sha256(refresh_token.encode()).hexdigest()
+    if refresh_endpoint is not None:
+        fields["refresh_endpoint"] = refresh_endpoint or "/oauth/token"
+    if client_id is not None:
+        fields["oauth_client_id"] = client_id or None
+    if client_secret is not None:
+        fields["oauth_client_secret_encrypted"] = (
+            encrypt_token(client_secret) if client_secret else None
+        )
+    if fields:
+        update_mcp_server(db_path, server_id, **fields)
+
+
+def clear_token_renewal(db_path: str, server_id: int) -> None:
+    """Forget a backend's refresh token and OAuth client; keep the access token."""
+    update_mcp_server(
+        db_path,
+        server_id,
+        refresh_token_hash=None,
+        refresh_token_encrypted=None,
+        oauth_client_id=None,
+        oauth_client_secret_encrypted=None,
+        token_expires_at=None,
+    )
+
+
 def update_mcp_server_token(
     db_path: str,
     server_id: int,
     access_token: str,
     token_expires_at: datetime,
-    refresh_token_hash: Optional[str] = None,
+    new_refresh_token: Optional[str] = None,
 ) -> None:
     """Update MCP server tokens after refresh.
 
@@ -758,7 +818,7 @@ def update_mcp_server_token(
         server_id: MCP server ID
         access_token: New access token
         token_expires_at: New expiration time
-        refresh_token_hash: New refresh token hash if backend rotated it
+        new_refresh_token: The replacement, if the backend rotated the refresh token
     """
     now = datetime.now(timezone.utc).isoformat()
 
@@ -769,60 +829,36 @@ def update_mcp_server_token(
     except RuntimeError:
         logger.warning("Crypto not initialized, storing access_token as plaintext")
 
+    fields = {
+        "auth_token": encrypted_access_token,
+        "token_expires_at": token_expires_at.isoformat(),
+        "token_last_refreshed": now,
+        "updated_at": now,
+    }
+    # One statement: a rotated refresh token is never stored without the access
+    # token that came with it, and the old one is already spent.
+    if new_refresh_token:
+        fields["refresh_token_encrypted"] = encrypt_token(new_refresh_token)
+        fields["refresh_token_hash"] = hashlib.sha256(new_refresh_token.encode()).hexdigest()
+
+    set_clause = ", ".join(f"{column} = ?" for column in fields)
     with _db_conn(db_path) as conn:
         cursor = conn.cursor()
-        try:
-            if refresh_token_hash:
-                # Backend rotated refresh token - update both
-                cursor.execute(
-                    """
-                    UPDATE mcp_servers
-                    SET auth_token = ?,
-                        token_expires_at = ?,
-                        refresh_token_hash = ?,
-                        token_last_refreshed = ?,
-                        updated_at = ?
-                    WHERE id = ?
-                    """,
-                    (
-                        encrypted_access_token,
-                        token_expires_at.isoformat(),
-                        refresh_token_hash,
-                        now,
-                        now,
-                        server_id,
-                    ),
-                )
-            else:
-                # Only update access token
-                cursor.execute(
-                    """
-                    UPDATE mcp_servers
-                    SET auth_token = ?,
-                        token_expires_at = ?,
-                        token_last_refreshed = ?,
-                        updated_at = ?
-                    WHERE id = ?
-                    """,
-                    (encrypted_access_token, token_expires_at.isoformat(), now, now, server_id),
-                )
+        cursor.execute(
+            f"UPDATE mcp_servers SET {set_clause} WHERE id = ?",
+            [*fields.values(), server_id],
+        )
+        rows_affected = cursor.rowcount
+        conn.commit()
 
-            rows_affected = cursor.rowcount
-            conn.commit()
-
-            if rows_affected > 0:
-                logger.info(
-                    f"Updated tokens for server {server_id}: "
-                    f"expires_at={token_expires_at.isoformat()}, "
-                    f"rotated_refresh={refresh_token_hash is not None}"
-                )
-            else:
-                logger.warning(f"No server found with id {server_id} to update tokens")
-
-        except Exception as e:
-            logger.error(f"Failed to update server tokens: {e}")
-            conn.rollback()
-            raise
+    if rows_affected > 0:
+        logger.info(
+            f"Updated tokens for server {server_id}: "
+            f"expires_at={token_expires_at.isoformat()}, "
+            f"rotated_refresh={new_refresh_token is not None}"
+        )
+    else:
+        logger.warning(f"No server found with id {server_id} to update tokens")
 
 
 def get_servers_needing_refresh(db_path: str, threshold_minutes: int = 5) -> List[Dict[str, Any]]:
