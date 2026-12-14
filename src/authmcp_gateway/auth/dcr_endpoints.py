@@ -7,7 +7,6 @@ from typing import Any, Dict, Optional, Tuple
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from ..rate_limiter import get_rate_limiter
 from ..utils import get_request_ip, validate_scopes
 from .client_store import (
     create_oauth_client,
@@ -17,6 +16,7 @@ from .client_store import (
 )
 from .models import ClientRegistrationRequest, ClientRegistrationResponse, ErrorResponse
 from .redirect_uri import redirect_uri_problem
+from .signin import retry_after
 from .user_store import log_auth_event
 
 logger = logging.getLogger(__name__)
@@ -40,10 +40,6 @@ def _error_response(
     content["error"] = _RFC_ERRORS.get(error_code or "", "invalid_client_metadata")
     content["error_description"] = detail
     return JSONResponse(status_code=status_code, content=content)
-
-
-def _get_client_ip(request: Request) -> Optional[str]:
-    return get_request_ip(request)
 
 
 def _parse_bearer_token(request: Request) -> Optional[str]:
@@ -124,26 +120,23 @@ async def register_client(request: Request) -> JSONResponse:
             return _error_response(401, "Invalid initial access token", "INVALID_TOKEN")
 
     # Rate limit
-    if config.rate_limit.enabled:
-        limiter = get_rate_limiter()
-        client_ip = _get_client_ip(request) or "unknown"
-        identifier = f"dcr:{client_ip}"
-        allowed, retry_after = limiter.check_limit(
-            identifier=identifier,
-            limit=config.rate_limit.dcr_limit,
-            window=config.rate_limit.dcr_window,
-            ip_address=client_ip,
+    wait = retry_after(
+        config,
+        request,
+        "dcr",
+        config.rate_limit.register_limit,
+        config.rate_limit.register_window,
+    )
+    if wait is not None:
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": "Too many registration attempts. Please try again later.",
+                "error_code": "RATE_LIMIT_EXCEEDED",
+                "retry_after": wait,
+            },
+            headers={"Retry-After": str(wait)},
         )
-        if not allowed:
-            return JSONResponse(
-                status_code=429,
-                content={
-                    "detail": "Too many registration attempts. Please try again later.",
-                    "error_code": "RATE_LIMIT_EXCEEDED",
-                    "retry_after": retry_after,
-                },
-                headers={"Retry-After": str(retry_after)},
-            )
 
     try:
         body = await request.json()
@@ -184,7 +177,7 @@ async def register_client(request: Request) -> JSONResponse:
     log_auth_event(
         db_path=config.auth.sqlite_path,
         event_type="dcr_register",
-        ip_address=_get_client_ip(request),
+        ip_address=get_request_ip(request),
         user_agent=request.headers.get("user-agent"),
         success=True,
         details=f"client_id={base['client_id']}",
@@ -281,7 +274,7 @@ async def update_client(request: Request) -> JSONResponse:
     log_auth_event(
         db_path=config.auth.sqlite_path,
         event_type="dcr_update",
-        ip_address=_get_client_ip(request),
+        ip_address=get_request_ip(request),
         user_agent=request.headers.get("user-agent"),
         success=True,
         details=f"client_id={client_id}",
@@ -308,7 +301,7 @@ async def delete_client(request: Request) -> JSONResponse:
     log_auth_event(
         db_path=config.auth.sqlite_path,
         event_type="dcr_delete",
-        ip_address=_get_client_ip(request),
+        ip_address=get_request_ip(request),
         user_agent=request.headers.get("user-agent"),
         success=True,
         details=f"client_id={client_id}",

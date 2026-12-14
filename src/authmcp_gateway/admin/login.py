@@ -5,16 +5,15 @@ import logging
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from authmcp_gateway.auth.password import verify_password_with_rehash
-from authmcp_gateway.auth.user_store import (
-    get_user_by_username,
-    log_auth_event,
-    try_upgrade_password_hash,
-    update_last_login,
+from authmcp_gateway.auth.signin import (
+    DISABLED,
+    INVALID,
+    check_password,
+    record_sign_in,
+    retry_after,
 )
-from authmcp_gateway.rate_limiter import get_rate_limiter
+from authmcp_gateway.auth.user_store import update_last_login
 from authmcp_gateway.static import version_assets
-from authmcp_gateway.utils import get_request_ip
 
 logger = logging.getLogger(__name__)
 
@@ -168,94 +167,32 @@ async def admin_login_api(request: Request) -> Response:
         if not username or not password:
             return JSONResponse({"detail": "Username and password required"}, status_code=400)
 
-        # Rate limiting check
-        if config.rate_limit.enabled:
-            limiter = get_rate_limiter()
-            client_ip = get_request_ip(request) or "unknown"
-            identifier = f"admin_login:{client_ip}"
-
-            allowed, retry_after = limiter.check_limit(
-                identifier=identifier,
-                limit=config.rate_limit.login_limit,
-                window=config.rate_limit.login_window,
-                ip_address=client_ip,
-            )
-
-            if not allowed:
-                logger.warning(f"Rate limit exceeded for admin login from {client_ip}")
-                return JSONResponse(
-                    {
-                        "detail": "Too many login attempts. Please try again later.",
-                        "retry_after": retry_after,
-                    },
-                    status_code=429,
-                    headers={"Retry-After": str(retry_after)},
-                )
-
-        # Get user
-        user = get_user_by_username(config.auth.sqlite_path, username)
-        if not user:
-            logger.warning(f"Admin login failed: invalid credentials - {username}")
-            log_auth_event(
-                db_path=config.auth.sqlite_path,
-                event_type="admin_login",
-                username=username,
-                ip_address=get_request_ip(request),
-                user_agent=request.headers.get("user-agent"),
-                success=False,
-                details="Invalid credentials",
-            )
-            return JSONResponse({"detail": "Invalid credentials"}, status_code=401)
-
-        # Verify password (and opportunistically migrate hash format/cost)
-        password_ok, upgraded_hash = verify_password_with_rehash(password, user["password_hash"])
-        if not password_ok:
-            logger.warning(f"Admin login failed: invalid credentials - {username}")
-            log_auth_event(
-                db_path=config.auth.sqlite_path,
-                event_type="admin_login",
-                user_id=user["id"],
-                username=username,
-                ip_address=get_request_ip(request),
-                user_agent=request.headers.get("user-agent"),
-                success=False,
-                details="Invalid credentials",
-            )
-            return JSONResponse({"detail": "Invalid credentials"}, status_code=401)
-        try_upgrade_password_hash(config.auth.sqlite_path, user["id"], upgraded_hash, username)
-
-        # Check if superuser (only for someone who knows the password)
-        if not user.get("is_superuser"):
-            logger.warning(f"Admin login failed: not superuser - {username}")
-            log_auth_event(
-                db_path=config.auth.sqlite_path,
-                event_type="admin_login",
-                user_id=user["id"],
-                username=username,
-                ip_address=get_request_ip(request),
-                user_agent=request.headers.get("user-agent"),
-                success=False,
-                details="Not a superuser",
-            )
+        wait = retry_after(config, request, "admin_login")
+        if wait is not None:
             return JSONResponse(
-                {"detail": "Access denied. Admin panel is only available for superuser accounts."},
-                status_code=403,
+                {"detail": "Too many login attempts. Please try again later.", "retry_after": wait},
+                status_code=429,
+                headers={"Retry-After": str(wait)},
             )
 
-        # Check if active
-        if not user.get("is_active"):
-            logger.warning(f"Admin login failed: inactive user - {username}")
-            log_auth_event(
-                db_path=config.auth.sqlite_path,
-                event_type="admin_login",
-                user_id=user["id"],
-                username=username,
-                ip_address=get_request_ip(request),
-                user_agent=request.headers.get("user-agent"),
-                success=False,
-                details="Account disabled",
+        check = check_password(config.auth.sqlite_path, username, password)
+        user = check.user
+
+        def refuse(details: str, answer: str, status: int) -> JSONResponse:
+            logger.warning(f"Admin login failed: {details.lower()} - {username}")
+            record_sign_in(config.auth.sqlite_path, request, "admin_login", username, details, user)
+            return JSONResponse({"detail": answer}, status_code=status)
+
+        if check.problem == INVALID:
+            return refuse("Invalid credentials", "Invalid credentials", 401)
+        if check.problem == DISABLED:
+            return refuse("Account disabled", "Account disabled", 403)
+        if not user["is_superuser"]:
+            return refuse(
+                "Not a superuser",
+                "Access denied. Admin panel is only available for superuser accounts.",
+                403,
             )
-            return JSONResponse({"detail": "Account disabled"}, status_code=403)
 
         from authmcp_gateway.auth.token_service import get_or_create_admin_token
 
@@ -272,16 +209,14 @@ async def admin_login_api(request: Request) -> Response:
         # Update last login
         update_last_login(config.auth.sqlite_path, user["id"])
 
-        # Log successful login
-        log_auth_event(
-            db_path=config.auth.sqlite_path,
-            event_type="admin_login",
-            user_id=user["id"],
-            username=username,
-            ip_address=get_request_ip(request),
-            user_agent=request.headers.get("user-agent"),
+        record_sign_in(
+            config.auth.sqlite_path,
+            request,
+            "admin_login",
+            username,
+            "Admin login successful",
+            user,
             success=True,
-            details="Admin login successful",
         )
 
         logger.info(f"Admin logged in: {username}")

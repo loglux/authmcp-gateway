@@ -113,3 +113,13 @@ async def test_admin_sign_in_still_refuses_an_ordinary_user(client):
 
     assert response.status_code == 403
     assert "admin_token" not in response.cookies
+
+
+def test_passwords_are_checked_in_one_place():
+    package = Path(__file__).parents[2] / "src" / "authmcp_gateway"
+    callers = [
+        str(path.relative_to(package))
+        for path in package.rglob("*.py")
+        if "verify_password_with_rehash(" in path.read_text() and path.name != "password.py"
+    ]
+    assert callers == ["auth/signin.py"]

@@ -10,9 +10,8 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 
 from authmcp_gateway.admin.routes import get_config, render_template
 from authmcp_gateway.auth.jwt_handler import decode_token_unsafe, verify_token
+from authmcp_gateway.auth.signin import check_password, record_sign_in, retry_after
 from authmcp_gateway.auth.user_store import get_active_user, is_token_blacklisted
-from authmcp_gateway.rate_limiter import get_rate_limiter
-from authmcp_gateway.utils import get_request_ip
 
 logger = logging.getLogger(__name__)
 
@@ -117,14 +116,8 @@ async def user_login_page(request: Request) -> HTMLResponse:
 
 async def user_login_api(request: Request) -> JSONResponse:
     """Login for non-admin users and set user_token cookie."""
-    from authmcp_gateway.auth.password import verify_password_with_rehash
     from authmcp_gateway.auth.token_service import get_or_create_user_token
-    from authmcp_gateway.auth.user_store import (
-        get_user_by_username,
-        log_auth_event,
-        try_upgrade_password_hash,
-        update_last_login,
-    )
+    from authmcp_gateway.auth.user_store import update_last_login
 
     _config = get_config(request)
     body = await request.json()
@@ -134,38 +127,21 @@ async def user_login_api(request: Request) -> JSONResponse:
     if not username or not password:
         return JSONResponse({"detail": "Username and password required"}, status_code=400)
 
-    if _config.rate_limit.enabled:
-        client_ip = get_request_ip(request) or "unknown"
-        allowed, retry_after = get_rate_limiter().check_limit(
-            identifier=f"user_login:{client_ip}",
-            limit=_config.rate_limit.login_limit,
-            window=_config.rate_limit.login_window,
-            ip_address=client_ip,
+    wait = retry_after(_config, request, "user_login")
+    if wait is not None:
+        return JSONResponse(
+            {"detail": "Too many login attempts. Please try again later."},
+            status_code=429,
+            headers={"Retry-After": str(wait)},
         )
-        if not allowed:
-            return JSONResponse(
-                {"detail": "Too many login attempts. Please try again later."},
-                status_code=429,
-                headers={"Retry-After": str(retry_after)},
-            )
 
-    user = get_user_by_username(_config.auth.sqlite_path, username)
-    password_ok = False
-    upgraded_hash = None
-    if user:
-        password_ok, upgraded_hash = verify_password_with_rehash(password, user["password_hash"])
-    if not user or not password_ok or not user["is_active"]:
-        log_auth_event(
-            db_path=_config.auth.sqlite_path,
-            event_type="login",
-            username=username,
-            ip_address=get_request_ip(request),
-            user_agent=request.headers.get("user-agent"),
-            success=False,
-            details="Invalid credentials",
+    check = check_password(_config.auth.sqlite_path, username, password)
+    user = check.user
+    if check.problem:
+        record_sign_in(
+            _config.auth.sqlite_path, request, "login", username, "Invalid credentials", user
         )
         return JSONResponse({"detail": "Invalid username or password"}, status_code=401)
-    try_upgrade_password_hash(_config.auth.sqlite_path, user["id"], upgraded_hash, username)
 
     if user.get("is_superuser"):
         return JSONResponse({"detail": "Admin accounts must use the admin panel."}, status_code=403)

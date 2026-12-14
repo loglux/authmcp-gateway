@@ -7,15 +7,22 @@ import logging
 import sqlite3
 from dataclasses import replace
 from datetime import datetime, timezone
-from typing import Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 import jwt
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from authmcp_gateway.auth.signin import (
+    DISABLED,
+    INVALID,
+    check_password,
+    record_sign_in,
+    retry_after,
+)
 from authmcp_gateway.config import AppConfig
-from authmcp_gateway.rate_limiter import get_rate_limiter
 from authmcp_gateway.settings_manager import get_settings_manager
+from authmcp_gateway.utils import get_request_ip
 
 from . import refresh_tokens
 from .client_store import (
@@ -45,7 +52,6 @@ from .models import (
 from .password import (
     hash_password,
     validate_password_strength,
-    verify_password_with_rehash,
 )
 from .user_store import (
     blacklist_token,
@@ -55,7 +61,6 @@ from .user_store import (
     hash_token,
     is_token_blacklisted,
     log_auth_event,
-    try_upgrade_password_hash,
     update_last_login,
     upsert_user_access_token,
     verify_refresh_token,
@@ -106,20 +111,6 @@ def _get_password_policy(config: AppConfig):
     )
 
 
-def _get_client_ip(request: Request) -> Optional[str]:
-    """Extract client IP from request.
-
-    Args:
-        request: Starlette request
-
-    Returns:
-        Optional[str]: Client IP address or None
-    """
-    from authmcp_gateway.utils import get_request_ip
-
-    return get_request_ip(request)
-
-
 def _parse_basic_auth(request: Request) -> Tuple[Optional[str], Optional[str]]:
     auth = request.headers.get("authorization") or request.headers.get("Authorization")
     if not auth:
@@ -137,6 +128,15 @@ def _parse_basic_auth(request: Request) -> Tuple[Optional[str], Optional[str]]:
         return None, None
     client_id, _, client_secret = decoded.partition(":")
     return client_id, client_secret
+
+
+def _too_many(detail: str, wait: int) -> JSONResponse:
+    """The 429 of the JSON API."""
+    return JSONResponse(
+        status_code=429,
+        content={"detail": detail, "error_code": "RATE_LIMIT_EXCEEDED", "retry_after": wait},
+        headers={"Retry-After": str(wait)},
+    )
 
 
 def _get_user_agent(request: Request) -> Optional[str]:
@@ -229,30 +229,15 @@ async def register(request: Request) -> JSONResponse:
         logger.error("Failed to parse registration request: %s", str(e))
         return _error_response(400, "Invalid request body", "INVALID_REQUEST")
 
-    # Rate limiting check
-    if config.rate_limit.enabled:
-        limiter = get_rate_limiter()
-        client_ip = _get_client_ip(request) or "unknown"
-        identifier = f"register:{client_ip}"
-
-        allowed, retry_after = limiter.check_limit(
-            identifier=identifier,
-            limit=config.rate_limit.register_limit,
-            window=config.rate_limit.register_window,
-            ip_address=client_ip,
-        )
-
-        if not allowed:
-            logger.warning(f"Rate limit exceeded for registration from {client_ip}")
-            return JSONResponse(
-                status_code=429,
-                content={
-                    "detail": "Too many registration attempts. Please try again later.",
-                    "error_code": "RATE_LIMIT_EXCEEDED",
-                    "retry_after": retry_after,
-                },
-                headers={"Retry-After": str(retry_after)},
-            )
+    wait = retry_after(
+        config,
+        request,
+        "register",
+        config.rate_limit.register_limit,
+        config.rate_limit.register_window,
+    )
+    if wait is not None:
+        return _too_many("Too many registration attempts. Please try again later.", wait)
 
     # Validate password strength
     policy = _get_password_policy(config)
@@ -304,7 +289,7 @@ async def register(request: Request) -> JSONResponse:
         event_type="register",
         user_id=user_id,
         username=user_data.username,
-        ip_address=_get_client_ip(request),
+        ip_address=get_request_ip(request),
         user_agent=_get_user_agent(request),
         success=True,
     )
@@ -354,78 +339,19 @@ async def login(request: Request) -> JSONResponse:
         logger.error("Failed to parse login request: %s", str(e))
         return _error_response(400, "Invalid request body", "INVALID_REQUEST")
 
-    # Rate limiting check
-    if config.rate_limit.enabled:
-        limiter = get_rate_limiter()
-        client_ip = _get_client_ip(request) or "unknown"
-        identifier = f"login:{client_ip}"
+    wait = retry_after(config, request, "login")
+    if wait is not None:
+        return _too_many("Too many login attempts. Please try again later.", wait)
 
-        allowed, retry_after = limiter.check_limit(
-            identifier=identifier,
-            limit=config.rate_limit.login_limit,
-            window=config.rate_limit.login_window,
-            ip_address=client_ip,
-        )
-
-        if not allowed:
-            logger.warning(f"Rate limit exceeded for login from {client_ip}")
-            return JSONResponse(
-                status_code=429,
-                content={
-                    "detail": "Too many login attempts. Please try again later.",
-                    "error_code": "RATE_LIMIT_EXCEEDED",
-                    "retry_after": retry_after,
-                },
-                headers={"Retry-After": str(retry_after)},
-            )
-
-    # Get user by username
-    user = get_user_by_username(db_path, login_data.username)
-    if not user:
+    check = check_password(db_path, login_data.username, login_data.password)
+    user = check.user
+    if check.problem == INVALID:
         logger.warning("Login failed: invalid credentials - '%s'", login_data.username)
-        log_auth_event(
-            db_path=db_path,
-            event_type="login",
-            username=login_data.username,
-            ip_address=_get_client_ip(request),
-            user_agent=_get_user_agent(request),
-            success=False,
-            details="Invalid credentials",
-        )
+        record_sign_in(db_path, request, "login", login_data.username, "Invalid credentials", user)
         return _error_response(401, "Invalid username or password", "INVALID_CREDENTIALS")
-
-    # Verify password (and opportunistically migrate hash format/cost)
-    password_ok, upgraded_hash = verify_password_with_rehash(
-        login_data.password, user["password_hash"]
-    )
-    if not password_ok:
-        logger.warning("Login failed: invalid credentials - '%s'", login_data.username)
-        log_auth_event(
-            db_path=db_path,
-            event_type="login",
-            user_id=user["id"],
-            username=user["username"],
-            ip_address=_get_client_ip(request),
-            user_agent=_get_user_agent(request),
-            success=False,
-            details="Invalid credentials",
-        )
-        return _error_response(401, "Invalid username or password", "INVALID_CREDENTIALS")
-    try_upgrade_password_hash(db_path, user["id"], upgraded_hash, login_data.username)
-
-    # Check if user is active
-    if not user["is_active"]:
+    if check.problem == DISABLED:
         logger.warning("Login failed: user '%s' is disabled", login_data.username)
-        log_auth_event(
-            db_path=db_path,
-            event_type="login",
-            user_id=user["id"],
-            username=user["username"],
-            ip_address=_get_client_ip(request),
-            user_agent=_get_user_agent(request),
-            success=False,
-            details="Account disabled",
-        )
+        record_sign_in(db_path, request, "login", login_data.username, "Account disabled", user)
         return _error_response(403, "Account is disabled", "ACCOUNT_DISABLED")
 
     # Create access and refresh tokens with dynamic TTL from settings
@@ -487,7 +413,7 @@ async def login(request: Request) -> JSONResponse:
         event_type="login",
         user_id=user["id"],
         username=user["username"],
-        ip_address=_get_client_ip(request),
+        ip_address=get_request_ip(request),
         user_agent=_get_user_agent(request),
         success=True,
     )
@@ -602,7 +528,7 @@ async def refresh(request: Request) -> JSONResponse:
         event_type="token_refresh",
         user_id=user["id"],
         username=user["username"],
-        ip_address=_get_client_ip(request),
+        ip_address=get_request_ip(request),
         user_agent=_get_user_agent(request),
         success=True,
     )
@@ -691,7 +617,7 @@ async def logout(request: Request) -> JSONResponse:
             db_path=db_path,
             event_type="logout",
             user_id=user_id_int,
-            ip_address=_get_client_ip(request),
+            ip_address=get_request_ip(request),
             user_agent=_get_user_agent(request),
             success=True,
         )
@@ -837,6 +763,7 @@ async def oauth_token(request: Request) -> JSONResponse:
     - application/x-www-form-urlencoded (OAuth2 standard, Claude Desktop)
     - application/json (easier for special characters in passwords)
     """
+    user: Optional[Dict[str, Any]]  # each grant type looks the account up its own way
     config = request.app.state.config
 
     try:
@@ -883,85 +810,40 @@ async def oauth_token(request: Request) -> JSONResponse:
                 )
 
             # Rate limiting check
-            if config.rate_limit.enabled:
-                limiter = get_rate_limiter()
-                client_ip = _get_client_ip(request) or "unknown"
-                identifier = f"oauth_login:{client_ip}"
-
-                allowed, retry_after = limiter.check_limit(
-                    identifier=identifier,
-                    limit=config.rate_limit.login_limit,
-                    window=config.rate_limit.login_window,
-                    ip_address=client_ip,
-                )
-
-                if not allowed:
-                    logger.warning(f"Rate limit exceeded for OAuth login from {client_ip}")
-                    return JSONResponse(
-                        status_code=429,
-                        content={
-                            "error": "too_many_requests",
-                            "error_description": "Too many login attempts. Please try again later.",
-                            "retry_after": retry_after,
-                        },
-                        headers={"Retry-After": str(retry_after)},
-                    )
-
-            # Get user from database
-            user = get_user_by_username(config.auth.sqlite_path, username)
-            if not user:
-                logger.warning(f"OAuth login failed: invalid credentials - {username}")
-                log_auth_event(
-                    config.auth.sqlite_path,
-                    "mcp_oauth_error",
-                    None,
-                    username,
-                    _get_client_ip(request),
-                    request.headers.get("user-agent"),
-                    False,
-                    "Password grant: invalid credentials",
-                )
+            wait = retry_after(config, request, "oauth_login")
+            if wait is not None:
                 return JSONResponse(
-                    status_code=400,
+                    status_code=429,
                     content={
-                        "error": "invalid_grant",
-                        "error_description": "Invalid username or password",
+                        "error": "too_many_requests",
+                        "error_description": "Too many login attempts. Please try again later.",
+                        "retry_after": wait,
                     },
+                    headers={"Retry-After": str(wait)},
                 )
 
-            # Verify password (and opportunistically migrate hash format/cost)
-            password_ok, upgraded_hash = verify_password_with_rehash(
-                password, user["password_hash"]
-            )
-            if not password_ok:
-                logger.warning(f"OAuth login failed: invalid credentials - {username}")
-                log_auth_event(
+            check = check_password(config.auth.sqlite_path, username, password)
+            user = check.user
+            if check.problem:
+                reason = "invalid credentials" if check.problem == INVALID else "account disabled"
+                logger.warning(f"OAuth login failed: {reason} - {username}")
+                record_sign_in(
                     config.auth.sqlite_path,
+                    request,
                     "mcp_oauth_error",
-                    user["id"],
                     username,
-                    _get_client_ip(request),
-                    request.headers.get("user-agent"),
-                    False,
-                    "Password grant: invalid credentials",
+                    f"Password grant: {reason}",
+                    user,
                 )
                 return JSONResponse(
                     status_code=400,
                     content={
                         "error": "invalid_grant",
-                        "error_description": "Invalid username or password",
-                    },
-                )
-            try_upgrade_password_hash(config.auth.sqlite_path, user["id"], upgraded_hash, username)
-
-            # Check if user is active
-            if not user["is_active"]:
-                logger.warning(f"Login failed: user inactive - {username}")
-                return JSONResponse(
-                    status_code=400,
-                    content={
-                        "error": "invalid_grant",
-                        "error_description": "User account is disabled",
+                        "error_description": (
+                            "Invalid username or password"
+                            if check.problem == INVALID
+                            else "User account is disabled"
+                        ),
                     },
                 )
 
@@ -1013,7 +895,7 @@ async def oauth_token(request: Request) -> JSONResponse:
                 "mcp_oauth_token",
                 user["id"],
                 username,
-                _get_client_ip(request),
+                get_request_ip(request),
                 request.headers.get("user-agent"),
                 True,
                 "Token issued via password grant",
@@ -1121,7 +1003,7 @@ async def oauth_token(request: Request) -> JSONResponse:
                     "refresh_token_reused",
                     user_id=user["id"],
                     username=user["username"],
-                    ip_address=_get_client_ip(request),
+                    ip_address=get_request_ip(request),
                     user_agent=request.headers.get("user-agent"),
                     success=False,
                     details="Spent refresh token presented again; sign-in revoked. "
@@ -1266,7 +1148,7 @@ async def oauth_token(request: Request) -> JSONResponse:
                     config.auth.sqlite_path,
                     "mcp_oauth_error",
                     username=None,
-                    ip_address=_get_client_ip(request),
+                    ip_address=get_request_ip(request),
                     user_agent=request.headers.get("user-agent"),
                     success=False,
                     details=f"Token exchange failed (invalid code). client_id={client_id or ''} redirect_uri={redirect_uri or ''}",
@@ -1288,7 +1170,7 @@ async def oauth_token(request: Request) -> JSONResponse:
                     "mcp_oauth_error",
                     user_id=code_info.get("user_id"),
                     username=None,
-                    ip_address=_get_client_ip(request),
+                    ip_address=get_request_ip(request),
                     user_agent=request.headers.get("user-agent"),
                     success=False,
                     details=f"Token exchange failed (user not found). client_id={client_id or ''} redirect_uri={redirect_uri or ''}",
@@ -1316,7 +1198,7 @@ async def oauth_token(request: Request) -> JSONResponse:
                     update_oauth_client_last_seen(
                         config.auth.sqlite_path,
                         client_id,
-                        _get_client_ip(request),
+                        get_request_ip(request),
                         request.headers.get("user-agent"),
                     )
             except sqlite3.Error as e:
@@ -1396,7 +1278,7 @@ async def oauth_token(request: Request) -> JSONResponse:
                 "mcp_oauth_token",
                 user["id"],
                 user["username"],
-                _get_client_ip(request),
+                get_request_ip(request),
                 request.headers.get("user-agent"),
                 True,
                 f"Token issued via auth code. client_id={client_id or ''} redirect_uri={redirect_uri or ''}",

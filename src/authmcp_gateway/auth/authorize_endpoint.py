@@ -10,7 +10,6 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from authmcp_gateway.utils import get_request_ip, validate_scopes
 
-from ..rate_limiter import get_rate_limiter
 from .cimd import CIMDError, fetch_client_metadata, is_redirect_uri_in_metadata
 from .client_store import (
     get_oauth_client_by_client_id,
@@ -18,10 +17,9 @@ from .client_store import (
     update_oauth_client_last_seen,
 )
 from .oauth_code_flow import generate_authorization_code
-from .password import verify_password_with_rehash
 from .redirect_uri import is_loopback_http, redirect_uri_problem
 from .resource_indicator import resolve_resource_audience
-from .user_store import get_user_by_username, try_upgrade_password_hash
+from .signin import INVALID, check_password, record_sign_in, retry_after
 
 logger = logging.getLogger(__name__)
 
@@ -387,33 +385,13 @@ async def _process_login(
     config = request.app.state.config
     db_path = config.auth.sqlite_path
 
-    # Rate limiting check
-    try:
-        if config.rate_limit.enabled:
-            limiter = get_rate_limiter()
-            client_ip = get_request_ip(request) or "unknown"
-            identifier = f"authorize:{client_ip}"
-
-            allowed, retry_after = limiter.check_limit(
-                identifier=identifier,
-                limit=config.rate_limit.login_limit,
-                window=config.rate_limit.login_window,
-                ip_address=client_ip,
-            )
-
-            if not allowed:
-                logger.warning(f"Rate limit exceeded for /authorize from {client_ip}")
-                return HTMLResponse(
-                    "<h1>Too Many Requests</h1>"
-                    "<p>Too many login attempts. Please try again later.</p>",
-                    status_code=429,
-                    headers={"Retry-After": str(retry_after)},
-                )
-    except (AttributeError, KeyError) as e:
-        # Defensive: malformed AppConfig.rate_limit shape would surface as
-        # AttributeError/KeyError. Don't block /authorize on that — the
-        # global middleware enforces other limits.
-        logger.debug(f"Rate limit check failed for /authorize: {e}")
+    wait = retry_after(config, request, "authorize")
+    if wait is not None:
+        return HTMLResponse(
+            "<h1>Too Many Requests</h1><p>Too many login attempts. Please try again later.</p>",
+            status_code=429,
+            headers={"Retry-After": str(wait)},
+        )
 
     # Parse form data
     form = await request.form()
@@ -437,53 +415,21 @@ async def _process_login(
             resource,
         )
 
-    # Verify credentials
-    user = get_user_by_username(db_path, username)
-    password_ok = False
-    upgraded_hash = None
-    if user:
-        password_ok, upgraded_hash = verify_password_with_rehash(password, user["password_hash"])
-    if not user or not password_ok:
-        logger.warning(f"Failed login attempt for user: {username}")
-        from .user_store import log_auth_event
-
-        log_auth_event(
-            db_path=db_path,
-            event_type="mcp_oauth_error",
-            username=username,
-            ip_address=get_request_ip(request),
-            user_agent=request.headers.get("user-agent"),
-            success=False,
-            details=f"Authorization failed (invalid credentials). client_id={client_id} redirect_uri={redirect_uri}",
+    check = check_password(db_path, username, password)
+    user = check.user
+    if check.problem:
+        reason = "invalid credentials" if check.problem == INVALID else "inactive user"
+        logger.warning(f"Failed login attempt for user: {username} ({reason})")
+        record_sign_in(
+            db_path,
+            request,
+            "mcp_oauth_error",
+            username,
+            f"Authorization failed ({reason}). client_id={client_id} redirect_uri={redirect_uri}",
+            user,
         )
         return _show_login_form_with_error(
-            "Invalid username or password",
-            client_id,
-            redirect_uri,
-            code_challenge,
-            code_challenge_method,
-            state,
-            scope,
-            resource,
-        )
-    try_upgrade_password_hash(db_path, user["id"], upgraded_hash, username)
-
-    # Check if user is active
-    if not user["is_active"]:
-        from .user_store import log_auth_event
-
-        log_auth_event(
-            db_path=db_path,
-            event_type="mcp_oauth_error",
-            user_id=user["id"],
-            username=user["username"],
-            ip_address=get_request_ip(request),
-            user_agent=request.headers.get("user-agent"),
-            success=False,
-            details=f"Authorization failed (inactive user). client_id={client_id} redirect_uri={redirect_uri}",
-        )
-        return _show_login_form_with_error(
-            "Account is disabled",
+            "Invalid username or password" if check.problem == INVALID else "Account is disabled",
             client_id,
             redirect_uri,
             code_challenge,
