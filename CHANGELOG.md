@@ -9,8 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Repeated code is gone from the sign-in, token, account page and MCP request
-  paths: each of these things is now written once.
+- Internal cleanup: about 840 fewer lines of code with the same features. Each of
+  these is now written once instead of several times: access tokens for the admin
+  panel and users, the account page, the token endpoints, MCP request handling,
+  server health checks and token renewal, the security audit, client
+  registration, the admin API and the password policy.
 
 ### Fixed
 
