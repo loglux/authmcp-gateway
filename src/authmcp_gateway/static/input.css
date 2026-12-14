@@ -61,7 +61,7 @@
     .empty-icon { @apply w-12 h-12 mx-auto mb-2 text-gray-300; }
 
     /* Buttons */
-    .btn { @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed; }
+    .btn { @apply inline-flex items-center justify-center gap-2 whitespace-nowrap px-4 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed; }
     .btn-primary { @apply bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white shadow-sm; }
     .btn-secondary { @apply bg-gray-100 border border-gray-300 text-gray-800 hover:bg-gray-200 hover:border-gray-400; }
     .btn-success { @apply bg-green-600 hover:bg-green-700 text-white shadow-sm; }

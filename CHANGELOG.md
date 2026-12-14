@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.1] - 2026-12-14
+
+### Security
+
+- The account page sign-in (`/api/login`) now limits attempts like the other
+  sign-ins; before, a password could be guessed without any limit.
+- The admin sign-in checks the password before saying that an account is not a
+  superuser, so it no longer reveals which user names exist.
+
+### Changed
+
+- All five places that take a password, and both client registrations, limit
+  attempts, check passwords and write the audit record through `auth/signin.py`.
+
+### Fixed
+
+- Button labels no longer wrap ("Rotate Token" stood taller than "Delete"), and the
+  registered clients table shows times to the minute.
+
 ## [1.6.0] - 2026-12-14
 
 ### Added

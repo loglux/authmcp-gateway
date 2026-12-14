@@ -57,6 +57,9 @@
 
     <!-- Clients Table -->
     <div class="card" x-show="tab === 'clients'" x-cloak role="tabpanel">
+        <div class="px-6 py-4 border-b border-gray-200">
+            <p class="text-sm text-gray-600">Applications that registered themselves. Times are UTC.</p>
+        </div>
         <div class="overflow-x-auto">
             <table class="data-table">
                 <thead>
@@ -106,6 +109,9 @@
 
 {% block extra_scripts %}
 <script>
+    // Both tables show times the same way: to the minute, in UTC
+    const shortTime = (value) => value ? value.slice(0, 16).replace('T', ' ') : '-';
+
     function oauthClientsManager() {
         return {
             showTokenModal: false,
@@ -160,15 +166,14 @@
                     tbody.innerHTML = `<tr><td colspan="7" class="table-empty">Nobody is signed in.</td></tr>`;
                     return;
                 }
-                const fmt = (value) => value ? value.slice(0, 16).replace('T', ' ') : '-';
                 tbody.innerHTML = this.pageOf('sessions').map(item => `
                         <tr>
                             <td class="text-gray-900">${esc(item.username || '-')}</td>
                             <td class="text-gray-900" title="${esc(item.client_id || '')}">${esc(item.client_name)}</td>
                             <td class="text-xs font-mono text-gray-700">${esc(item.address || 'All addresses')}</td>
-                            <td class="text-xs">${fmt(item.signed_in_at)}</td>
-                            <td class="text-xs">${fmt(item.renewed_at)}</td>
-                            <td class="text-xs">${fmt(item.expires_at)}</td>
+                            <td class="whitespace-nowrap text-xs">${shortTime(item.signed_in_at)}</td>
+                            <td class="whitespace-nowrap text-xs">${shortTime(item.renewed_at)}</td>
+                            <td class="whitespace-nowrap text-xs">${shortTime(item.expires_at)}</td>
                             <td>
                                 <button class="btn btn-danger btn-sm"
                                         data-action="end-session"
@@ -249,7 +254,6 @@
                         return;
                     }
 
-                    const fmt = (value) => value ? value.replace('T', ' ').replace('Z', '') : '-';
                     const age = (value) => {
                         if (!value) return '-';
                         const ts = Date.parse(value);
@@ -272,19 +276,19 @@
                                 <span title="${c.token_endpoint_auth_method === 'none' || !c.token_endpoint_auth_method ? 'Public client (no secret) — normal for MCP clients using PKCE' : 'Client authenticates with secret'}" class="cursor-help border-b border-dotted border-gray-400">${esc(c.token_endpoint_auth_method || 'none')}</span>
                             </td>
                             <td class="text-xs">${(c.redirect_uris || []).map(u => esc(u)).join('<br>') || '-'}</td>
-                            <td>${fmt(c.created_at)}</td>
-                            <td class="text-xs">
-                                ${fmt(c.last_seen_at)}
+                            <td class="whitespace-nowrap">${shortTime(c.created_at)}</td>
+                            <td class="whitespace-nowrap text-xs">
+                                ${shortTime(c.last_seen_at)}
                                 ${c.last_seen_ip ? `<div class="text-[10px] text-gray-500">${esc(c.last_seen_ip)}</div>` : ''}
                                 ${c.last_seen_user_agent ? `<div class="text-[10px] text-gray-400 truncate max-w-[220px]">${esc(c.last_seen_user_agent)}</div>` : ''}
                                 ${c.last_seen_protocol ? `<div class="text-[10px] text-gray-500" title="MCP revision of the latest request">MCP ${esc(c.last_seen_protocol)}</div>` : ''}
                             </td>
-                            <td class="text-xs">
-                                ${fmt(c.last_token_issued_at)}
+                            <td class="whitespace-nowrap text-xs">
+                                ${shortTime(c.last_token_issued_at)}
                                 <div class="text-[10px] text-gray-500">${age(c.last_token_issued_at)}</div>
                             </td>
-                            <td class="text-xs">
-                                ${fmt(c.last_token_expires_at)}
+                            <td class="whitespace-nowrap text-xs">
+                                ${shortTime(c.last_token_expires_at)}
                                 <div class="text-[10px] text-gray-500">${age(c.last_token_expires_at)}</div>
                             </td>
                             <td>
