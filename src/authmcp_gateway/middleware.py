@@ -519,6 +519,13 @@ class McpAuthMiddleware:
             await resp(scope, receive, send)
             return
 
+        user_id = scope.get("state", {}).get("user_id")
+        if is_server_specific and user_id is not None and self._forbidden(user_id, path):
+            logger.info("User %s has no access to %s. method=%s", user_id, path, method)
+            resp = JSONResponse({"detail": "You have no access to this server"}, status_code=403)
+            await resp(scope, receive, send)
+            return
+
         # For non-tools/list requests, pass through directly
         if method != "tools/list":
             await self.app(scope, replay_receive, send)
@@ -586,6 +593,18 @@ class McpAuthMiddleware:
                 return
 
         await self.app(scope, replay_receive, intercept_send)
+
+    def _forbidden(self, user_id: int, path: str) -> bool:
+        """True if ``path`` names a server this user was refused access to."""
+        from .mcp.proxy import normalize_server_name
+        from .mcp.store import check_user_mcp_access, list_mcp_servers
+
+        wanted = normalize_server_name(path[len("/mcp/") :].rstrip("/"))
+        return any(
+            normalize_server_name(server["name"]) == wanted
+            and not check_user_mcp_access(self.auth_db_path, user_id, server["id"])
+            for server in list_mcp_servers(self.auth_db_path, enabled_only=True)
+        )
 
     def _log_security_event(self, client_host, path, method, request_id, user_agent, auth_header):
         """Log unauthorized access security event."""

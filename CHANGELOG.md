@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.3] - 2026-12-14
+
+### Changed
+- A user without permission for a server gets HTTP 403 at `/mcp/{server}`
+  (before: 200 with a JSON-RPC error or an empty list). `/mcp` still lists only
+  what the user may use.
+
 ## [1.5.2] - 2026-12-14
 
 ### Security
