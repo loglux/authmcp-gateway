@@ -418,7 +418,9 @@ class McpAuthMiddleware:
                             token_payload.get("sub"),
                             token_payload.get("client_id"),
                         )
-                    if token_aud is None or not audience_is_ours(token_aud, self.mcp_public_url):
+                    if token_aud is None or not audience_is_ours(
+                        token_aud, self.mcp_public_url, address
+                    ):
                         logger.warning("Token audience %r is not this server", token_aud)
                         resp = _unauthorized(
                             self.mcp_public_url, self.oauth_scopes, address, _refusal(token)

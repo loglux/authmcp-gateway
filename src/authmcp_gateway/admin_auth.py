@@ -80,6 +80,11 @@ class AdminAuthMiddleware(BaseHTTPMiddleware):
             if jti and is_token_blacklisted(self.config.auth.sqlite_path, jti):
                 return self._unauthorized(request, "Token has been revoked")
 
+            # A token handed to an OAuth client is for MCP, whoever signed in:
+            # the admin panel takes only the gateway's own sign-ins.
+            if payload.get("client_id"):
+                return self._unauthorized(request, "This token was issued to a client")
+
             # Check if user is superuser
             sub = payload.get("sub")
             if not sub:

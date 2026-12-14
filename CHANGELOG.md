@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.2] - 2026-12-14
+
+### Security
+- A token issued for one MCP address is good only there: one for
+  `/mcp/{server}` no longer opens other servers or `/mcp`. A token for the
+  gateway as a whole (the public URL, which is what earlier tokens carry) works
+  everywhere, so existing sign-ins are unaffected; sign in again to get a
+  narrower one.
+- A token issued to an OAuth client no longer opens the admin API, even when an
+  administrator signed in. Tokens from the admin panel work as before.
+
 ## [1.5.1] - 2026-12-14
 
 ### Security

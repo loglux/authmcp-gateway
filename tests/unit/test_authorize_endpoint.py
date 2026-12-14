@@ -367,7 +367,7 @@ def test_login_form_keeps_resource_in_post_action(db_path, monkeypatch):
 def test_code_stores_canonical_audience_for_our_resource(db_path, monkeypatch):
     with _create_test_client(db_path) as client:
         code = _login_and_get_code(client, db_path, monkeypatch, "http://localhost:8000/mcp")
-        assert _stored_resource(db_path, code) == "http://localhost:8000"
+        assert _stored_resource(db_path, code) == "http://localhost:8000/mcp"
 
 
 def test_code_without_resource_stores_none(db_path, monkeypatch):

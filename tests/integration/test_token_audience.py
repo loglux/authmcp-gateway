@@ -108,3 +108,43 @@ async def test_tokens_without_an_audience_are_rejected_and_logged(client, config
     assert response.status_code == (200 if bound else 401)
     assert lines == ([] if bound else ["MCP-TOKEN no-audience user_id=1 client_id=None"])
     assert token not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_token_for_one_server_opens_only_that_server(client, config):
+    token = create_access_token(1, "alice", False, config.jwt, audience=f"{PUBLIC_URL}/mcp/rag")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    async with client:
+        own = await client.post("/mcp/rag", json=PING, headers=headers)
+        other = await client.post("/mcp/whatsapp", json=PING, headers=headers)
+        everything = await client.post("/mcp", json=PING, headers=headers)
+
+    assert own.status_code != 401
+    assert other.status_code == 401
+    assert everything.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_a_token_issued_to_a_client_does_not_open_the_admin_api(client, config):
+    """An MCP client signed in as an admin gets MCP access, not the admin panel."""
+    admin_id = create_user(
+        config.auth.sqlite_path,
+        "root",
+        "root@example.com",
+        hash_password(PASSWORD),
+        is_superuser=True,
+    )
+    own = create_access_token(admin_id, "root", True, config.jwt)
+    given_away = create_access_token(
+        admin_id, "root", True, config.jwt, client_id="https://client.example/m.json"
+    )
+
+    async with client:
+        refused = await client.get(
+            "/admin/api/users", headers={"Authorization": f"Bearer {given_away}"}
+        )
+        allowed = await client.get("/admin/api/users", headers={"Authorization": f"Bearer {own}"})
+
+    assert refused.status_code == 401
+    assert allowed.status_code == 200
