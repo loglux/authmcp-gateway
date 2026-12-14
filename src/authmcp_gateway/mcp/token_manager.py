@@ -14,6 +14,8 @@ from urllib.parse import quote_plus
 
 import httpx
 
+from authmcp_gateway.utils import required
+
 from .crypto import decrypt_token_safe
 from .store import get_mcp_server, log_token_audit, update_mcp_server_token
 
@@ -104,16 +106,7 @@ class TokenManager:
         if not server.get("refresh_token_hash"):
             error_msg = "No refresh token configured"
             logger.warning(f"{server_name}: {error_msg}")
-            log_token_audit(
-                self.db_path,
-                server_id,
-                event_type="refresh_failed",
-                success=False,
-                error_message=error_msg,
-                old_expires_at=old_expires_at,
-                triggered_by=triggered_by,
-            )
-            return False, error_msg
+            return self._refresh_failed(server_id, error_msg, old_expires_at, triggered_by)
 
         # The database is the only copy: a changed token takes effect at once.
         stored = server.get("refresh_token_encrypted")
@@ -121,16 +114,7 @@ class TokenManager:
         if not refresh_token:
             error_msg = "No refresh token stored (enter it again in the server settings)"
             logger.warning(f"{server_name}: {error_msg}")
-            log_token_audit(
-                self.db_path,
-                server_id,
-                event_type="refresh_failed",
-                success=False,
-                error_message=error_msg,
-                old_expires_at=old_expires_at,
-                triggered_by=triggered_by,
-            )
-            return False, error_msg
+            return self._refresh_failed(server_id, error_msg, old_expires_at, triggered_by)
 
         token_url = self.token_url(server)
 
@@ -186,17 +170,22 @@ class TokenManager:
             logger.error(f"Failed to refresh token for {server_name}: {error_msg}")
 
             # Log failure
-            log_token_audit(
-                self.db_path,
-                server_id,
-                event_type="refresh_failed",
-                success=False,
-                error_message=error_msg,
-                old_expires_at=old_expires_at,
-                triggered_by=triggered_by,
-            )
+            return self._refresh_failed(server_id, error_msg, old_expires_at, triggered_by)
 
-            return False, error_msg
+    def _refresh_failed(
+        self, server_id: int, error: str, old_expires_at: Optional[datetime], triggered_by: str
+    ) -> Tuple[bool, str]:
+        """Record a renewal that did not happen."""
+        log_token_audit(
+            self.db_path,
+            server_id,
+            event_type="refresh_failed",
+            success=False,
+            error_message=error,
+            old_expires_at=old_expires_at,
+            triggered_by=triggered_by,
+        )
+        return False, error
 
     @staticmethod
     def token_url(server: Dict[str, Any]) -> str:
@@ -359,9 +348,7 @@ def get_token_manager() -> TokenManager:
     Raises:
         RuntimeError: If not initialized
     """
-    if _token_manager is None:
-        raise RuntimeError("Token manager not initialized. Call initialize_token_manager() first.")
-    return _token_manager
+    return required(_token_manager, "Token manager")
 
 
 def initialize_token_manager(db_path: str, timeout: int = 30) -> TokenManager:

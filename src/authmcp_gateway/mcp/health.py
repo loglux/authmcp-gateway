@@ -7,11 +7,14 @@ from typing import Any, Dict, List, Optional, cast
 
 import httpx
 
+from authmcp_gateway.utils import required
+
 from ._exceptions import (
     PROXY_DISCOVERY_DB_ERRORS,
     PROXY_DISCOVERY_ERRORS,
     PROXY_TOKEN_REFRESH_ERRORS,
 )
+from ._periodic import PeriodicTask
 from ._protocol import MCP_PROTOCOL_VERSION
 from .backend_protocol import LEGACY, MODERN, BackendEras, modern_request, probe
 from .modern import modern_enabled
@@ -21,8 +24,10 @@ from .store import list_mcp_servers, set_server_protocol, update_server_health
 logger = logging.getLogger(__name__)
 
 
-class HealthChecker:
+class HealthChecker(PeriodicTask):
     """Periodic health checker for backend MCP servers."""
+
+    name = "Health checker"
 
     def __init__(
         self,
@@ -52,8 +57,7 @@ class HealthChecker:
         self.db_path = db_path
         self.interval = interval
         self.timeout = timeout
-        self._running = False
-        self._task = None
+        super().__init__()
         self._session_ids: Dict[int, str] = (
             shared_session_ids if shared_session_ids is not None else {}
         )
@@ -72,32 +76,10 @@ class HealthChecker:
             self._recovery_locks[server_id] = lock
         return lock
 
-    def start(self):
-        """Start health checking background task."""
-        if self._running:
-            logger.warning("Health checker already running")
-            return
+    def _schedule(self) -> str:
+        return f"interval={self.interval}s"
 
-        self._running = True
-        self._task = asyncio.create_task(self._health_check_loop())
-        logger.info(f"Health checker started (interval={self.interval}s)")
-
-    async def stop(self):
-        """Stop health checking background task."""
-        if not self._running:
-            return
-
-        self._running = False
-        if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except asyncio.CancelledError:
-                pass
-
-        logger.info("Health checker stopped")
-
-    async def _health_check_loop(self):
+    async def _loop(self):
         """Background loop that performs health checks."""
         # Initial delay to let the application finish startup
         await asyncio.sleep(5)
@@ -351,35 +333,13 @@ class HealthChecker:
             error_msg = f"Timeout after {server_timeout}s"
             self._eras.forget(server_id)
             logger.warning(f"Health check: {server_name} - {error_msg}")
-
-            update_server_health(self.db_path, server_id, status="offline", error=error_msg)
-
-            return {
-                "server_id": server_id,
-                "server_name": server_name,
-                "status": "offline",
-                "response_time_ms": None,
-                "tools_count": None,
-                "error": error_msg,
-                "checked_at": datetime.now(timezone.utc),
-            }
+            return self._unreachable(server_id, server_name, "offline", error_msg)
 
         except httpx.HTTPStatusError as e:
             error_msg = f"HTTP {e.response.status_code}: {e.response.text[:100]}"
             self._eras.forget(server_id)
             logger.warning(f"Health check: {server_name} - {error_msg}")
-
-            update_server_health(self.db_path, server_id, status="error", error=error_msg)
-
-            return {
-                "server_id": server_id,
-                "server_name": server_name,
-                "status": "error",
-                "response_time_ms": None,
-                "tools_count": None,
-                "error": error_msg,
-                "checked_at": datetime.now(timezone.utc),
-            }
+            return self._unreachable(server_id, server_name, "error", error_msg)
 
         except PROXY_DISCOVERY_DB_ERRORS as e:
             # Catches everything the inner try block can realistically raise
@@ -388,18 +348,22 @@ class HealthChecker:
             # JSON-RPC errors into Python exceptions during initialize.
             error_msg = str(e)
             logger.error(f"Health check: {server_name} - Unexpected error: {error_msg}")
+            return self._unreachable(server_id, server_name, "error", error_msg)
 
-            update_server_health(self.db_path, server_id, status="error", error=error_msg)
-
-            return {
-                "server_id": server_id,
-                "server_name": server_name,
-                "status": "error",
-                "response_time_ms": None,
-                "tools_count": None,
-                "error": error_msg,
-                "checked_at": datetime.now(timezone.utc),
-            }
+    def _unreachable(
+        self, server_id: int, server_name: str, status: str, error: str
+    ) -> Dict[str, Any]:
+        """Record a failed check and describe it."""
+        update_server_health(self.db_path, server_id, status=status, error=error)
+        return {
+            "server_id": server_id,
+            "server_name": server_name,
+            "status": status,
+            "response_time_ms": None,
+            "tools_count": None,
+            "error": error,
+            "checked_at": datetime.now(timezone.utc),
+        }
 
     def _protocol_to_record(self, server: Dict[str, Any], era: str) -> Optional[str]:
         """What to store as the backend's revision; None keeps the stored one."""
@@ -525,9 +489,7 @@ def get_health_checker() -> HealthChecker:
     Raises:
         RuntimeError: If not initialized
     """
-    if _health_checker is None:
-        raise RuntimeError("Health checker not initialized")
-    return _health_checker
+    return required(_health_checker, "Health checker")
 
 
 def initialize_health_checker(

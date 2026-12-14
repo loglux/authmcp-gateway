@@ -96,7 +96,7 @@ async def test_start_and_stop_clean_lifecycle(mcp_db, monkeypatch):
         except asyncio.CancelledError:
             raise
 
-    monkeypatch.setattr(health_mod.HealthChecker, "_health_check_loop", _noop_loop)
+    monkeypatch.setattr(health_mod.HealthChecker, "_loop", _noop_loop)
 
     checker = health_mod.HealthChecker(mcp_db, interval=1)
     checker.start()

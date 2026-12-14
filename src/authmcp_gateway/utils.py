@@ -8,9 +8,18 @@ from ipaddress import (
     ip_address,
     ip_network,
 )
-from typing import Iterable, List, Optional, Set, Tuple
+from typing import Iterable, List, Optional, Set, Tuple, TypeVar
 
 from starlette.requests import Request
+
+_Service = TypeVar("_Service")
+
+
+def required(service: Optional[_Service], name: str) -> _Service:
+    """A service created at start-up, or an error saying that it was not."""
+    if service is None:
+        raise RuntimeError(f"{name} not initialized")
+    return service
 
 
 def _parse_scopes(scopes_value: str) -> List[str]:

@@ -6,6 +6,8 @@ from pathlib import Path
 from threading import Lock
 from typing import Any, Dict, Optional
 
+from authmcp_gateway.utils import required
+
 logger = logging.getLogger(__name__)
 
 
@@ -205,9 +207,7 @@ def get_settings_manager() -> SettingsManager:
     Raises:
         RuntimeError: If settings manager not initialized
     """
-    if _settings_manager is None:
-        raise RuntimeError("Settings manager not initialized. Call initialize_settings() first.")
-    return _settings_manager
+    return required(_settings_manager, "Settings manager")
 
 
 def initialize_settings(settings_path: str) -> SettingsManager:

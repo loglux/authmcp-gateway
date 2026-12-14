@@ -7,14 +7,19 @@ import asyncio
 import logging
 from typing import Optional
 
+from authmcp_gateway.utils import required
+
+from ._periodic import PeriodicTask
 from .store import get_servers_needing_refresh
 from .token_manager import get_token_manager
 
 logger = logging.getLogger(__name__)
 
 
-class TokenRefresher:
+class TokenRefresher(PeriodicTask):
     """Background task that proactively refreshes backend MCP tokens before expiration."""
+
+    name = "Token refresher"
 
     def __init__(
         self,
@@ -32,39 +37,12 @@ class TokenRefresher:
         self.db_path = db_path
         self.interval = interval
         self.threshold_minutes = threshold_minutes
-        self._running = False
-        self._task: Optional[asyncio.Task] = None
+        super().__init__()
 
-    def start(self) -> None:
-        """Start background refresh task."""
-        if self._running:
-            logger.warning("Token refresher already running")
-            return
+    def _schedule(self) -> str:
+        return f"interval={self.interval}s, threshold={self.threshold_minutes}min"
 
-        self._running = True
-        self._task = asyncio.create_task(self._refresh_loop())
-        logger.info(
-            f"✓ Token refresher started "
-            f"(interval={self.interval}s, threshold={self.threshold_minutes}min)"
-        )
-
-    async def stop(self) -> None:
-        """Stop background refresh task gracefully."""
-        if not self._running:
-            return
-
-        self._running = False
-
-        if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except asyncio.CancelledError:
-                pass
-
-        logger.info("✓ Token refresher stopped")
-
-    async def _refresh_loop(self) -> None:
+    async def _loop(self) -> None:
         """Background loop that refreshes tokens."""
         # Wait a bit after startup before first check
         await asyncio.sleep(10)
@@ -133,11 +111,7 @@ def get_token_refresher() -> TokenRefresher:
     Raises:
         RuntimeError: If not initialized
     """
-    if _token_refresher is None:
-        raise RuntimeError(
-            "Token refresher not initialized. Call initialize_token_refresher() first."
-        )
-    return _token_refresher
+    return required(_token_refresher, "Token refresher")
 
 
 def initialize_token_refresher(
